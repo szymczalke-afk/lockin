@@ -25,7 +25,7 @@ def check(force: bool = False) -> dict:
     out = {"current": VERSION, "available": False, "can_install": bool(getattr(sys, "frozen", False))}
     if not REPO:
         return out | {"note": "Updates are switched on when Lockin is published (publish.ps1)."}
-    if not force and _cache.get("at", 0) > time.time() - 6 * 3600:
+    if not force and _cache.get("at", 0) > time.time() - 30 * 60:
         return out | _cache["res"]
     try:
         r = httpx.get(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=10,

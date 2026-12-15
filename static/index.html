@@ -139,7 +139,8 @@
     <div class="set-wrap">
       <aside class="set-nav">
         <div class="set-me" id="set-me"></div>
-        <button data-go="set-accounts" class="active">Accounts</button>
+        <button data-go="set-updates" class="active">Updates</button>
+        <button data-go="set-accounts">Accounts</button>
         <button data-go="set-draft">Draft</button>
         <button data-go="set-builds">Runes &amp; Builds</button>
         <button data-go="set-favs">Favourite champions</button>
@@ -147,6 +148,12 @@
       </aside>
       <div class="set-body" id="set-body">
         <h2>League of Legends · Settings</h2>
+
+        <h3 class="set-h" id="set-updates">Updates</h3>
+        <div class="set-card">
+          <div class="set-row"><div><b>Lockin version</b><small id="upd-text">Checking…</small></div>
+            <button id="upd-check" class="primary">Check for updates</button></div>
+        </div>
 
         <h3 class="set-h" id="set-accounts">Accounts</h3>
         <div id="set-acc-cards" class="acc-cards"></div>
@@ -160,11 +167,6 @@
         <div class="set-card" style="margin-top:8px">
           <div class="set-row"><div><b>Stats data</b><small id="status-text">Loading…</small></div>
             <button id="refresh" title="Download the latest stats from OP.GG">Refresh data</button></div>
-        </div>
-
-        <div class="set-card" style="margin-top:8px">
-          <div class="set-row"><div><b>Lockin version</b><small id="upd-text">Checking…</small></div>
-            <button id="upd-check">Check for updates</button></div>
         </div>
 
         <div class="set-card" style="margin-top:8px">

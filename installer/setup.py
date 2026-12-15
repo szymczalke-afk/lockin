@@ -95,14 +95,35 @@ def install(desktop: bool, autostart: bool, progress):
     except Exception as e:
         log(f"removing old Pickwise failed: {e!r}")
     subprocess.run(["taskkill", "/IM", "Lockin.exe", "/F"], capture_output=True, creationflags=NO_WINDOW)  # update a running copy
+    import shutil
+    import time
     with zipfile.ZipFile(PAYLOAD) as z:
         names = z.namelist()
         if DEST.exists():
-            import shutil
-            shutil.rmtree(DEST, ignore_errors=True)
+            # a closing Lockin can hold its files for a moment; a stuck one forever. Move the old copy
+            # aside (renaming works even while files are open), so the new one always gets a clean folder.
+            old = DEST.with_name(f"Lockin.old-{int(time.time())}")
+            for _ in range(20):
+                try:
+                    DEST.rename(old)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            else:
+                log("couldn't move the old copy aside; installing over it")
+            shutil.rmtree(old, ignore_errors=True)
+        for stale in DEST.parent.glob("Lockin.old-*"):
+            shutil.rmtree(stale, ignore_errors=True)
         DEST.mkdir(parents=True, exist_ok=True)
         for i, n in enumerate(names):
-            z.extract(n, DEST)
+            for attempt in range(10):
+                try:
+                    z.extract(n, DEST)
+                    break
+                except PermissionError:
+                    if attempt == 9:
+                        raise
+                    time.sleep(0.5)
             if i % 25 == 0:
                 progress(0.9 * i / len(names))
     shortcut(folder("programs") / "Lockin.lnk")
@@ -217,7 +238,10 @@ def update():
             subprocess.Popen([str(EXE)], cwd=str(DEST))
             root.after(0, root.destroy)
         except Exception as e:
-            root.after(0, lambda: (messagebox.showerror("Lockin", f"Update failed: {e}"), root.destroy()))
+            import traceback
+            log("update failed:\n" + traceback.format_exc())
+            msg = f"Update failed: {e}\n\nDetails: {LOG}"
+            root.after(0, lambda: (messagebox.showerror("Lockin", msg), root.destroy()))
     threading.Thread(target=run, daemon=True).start()
     root.mainloop()
 
