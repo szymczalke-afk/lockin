@@ -589,6 +589,15 @@ def patches(champ_id: str):
         raise HTTPException(502, f"Couldn't load patch history from the League of Legends Wiki: {e}")
 
 
+def stats_stale(max_age_h: float = 24) -> bool:
+    from datetime import datetime, timezone
+    at = stats_store.load().get("fetched_at")
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(at)).total_seconds() > max_age_h * 3600
+    except (TypeError, ValueError):
+        return True
+
+
 @app.on_event("startup")
 def _seed_players():
     def run():  # in a thread: the first start downloads Data Dragon, which mustn't hold up the window
@@ -597,6 +606,9 @@ def _seed_players():
             players_index.seed_in_background(OpggSource(), [opgg_mod.api_name(n) for n in names])
         except Exception:
             pass
+        if stats_stale():  # fresh install or old data: pick suggestions need the stats
+            st = load_settings()
+            stats_store.start_refresh(st["role"], st["favourites"].get(st["role"], []))
     import threading
     threading.Thread(target=run, daemon=True).start()
 

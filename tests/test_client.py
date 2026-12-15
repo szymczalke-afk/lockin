@@ -418,3 +418,12 @@ def test_played_with_keeps_last_game(tmp_path, monkeypatch):
     assert played_with.last_game(b)["with"] is False and played_with.last_game(me) is None
     monkeypatch.setattr(played_with, "_mem", None)  # saved on disk
     assert played_with.last_game(a)["champ"] == "Ahri"
+
+
+def test_stats_stale(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app import main, stats_store
+    for at, stale in ((None, True), ("bad", True), (datetime.now(timezone.utc).isoformat(), False),
+                      ((datetime.now(timezone.utc) - timedelta(days=2)).isoformat(), True)):
+        monkeypatch.setattr(stats_store, "_stats", {"fetched_at": at} if at else {})
+        assert main.stats_stale() is stale
