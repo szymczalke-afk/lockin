@@ -4,6 +4,7 @@ in its own window (WebView2), and an icon in the tray keeps it running when you 
 Run from source:  .venv\\Scripts\\python desktop.py      Build the .exe:  build_exe.bat
 """
 import ctypes
+import os
 import ctypes.wintypes
 import socket
 import sys
@@ -367,4 +368,17 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:  # never close silently: say why and keep the details
+        import traceback
+        err = traceback.format_exc()
+        f = Path(os.environ.get("LOCALAPPDATA", ".")) / APP / "error.log"
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(err, encoding="utf-8")
+        except OSError:
+            pass
+        hint = ("\n\nThis PC may need Microsoft WebView2: https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+                if "WebView2" in err or "webview" in err.lower() else "")
+        ctypes.windll.user32.MessageBoxW(None, f"Lockin couldn't start:\n{err.strip().splitlines()[-1]}{hint}\n\nDetails: {f}", APP, 0x10)

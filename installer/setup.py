@@ -19,9 +19,42 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 PAYLOAD = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "payload.zip"
 BG, PANEL, TEXT, MUTED, ACCENT = "#12151b", "#1a1f27", "#e6e8ec", "#8b93a3", "#f2a541"
 NO_WINDOW = 0x08000000
+LOG = Path(os.environ.get("TEMP", ".")) / "LockinSetup.log"
+WEBVIEW2 = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"  # Microsoft's WebView2 Runtime installer
+
+
+def log(msg: str):
+    """Every step goes to %TEMP%\\LockinSetup.log, so a failed install on another PC can be explained."""
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"{msg}\n")
+    except OSError:
+        pass
+
+
+def has_webview2() -> bool:
+    """Lockin's window needs Microsoft Edge WebView2 (built into Windows 11, missing on some Windows 10 PCs)."""
+    key = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    for root, path in ((winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\" + key), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\" + key),
+                       (winreg.HKEY_CURRENT_USER, "Software\\" + key)):
+        try:
+            with winreg.OpenKey(root, path) as k:
+                if (winreg.QueryValueEx(k, "pv")[0] or "0.0.0.0") != "0.0.0.0":
+                    return True
+        except OSError:
+            pass
+    return False
 
 
 def shortcut(path: Path):
+    """A missing shortcut must not fail the install (PowerShell can be blocked on some PCs)."""
+    try:
+        _shortcut(path)
+    except Exception as e:
+        log(f"shortcut {path} failed: {e!r}")
+
+
+def _shortcut(path: Path):
     ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{path}');$s.TargetPath='{EXE}';"
           f"$s.WorkingDirectory='{DEST}';$s.IconLocation='{EXE},0';$s.Description='Lockin - League of Legends companion';$s.Save()")
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, creationflags=NO_WINDOW)
@@ -55,7 +88,12 @@ def remove_old_pickwise():
 
 
 def install(desktop: bool, autostart: bool, progress):
-    remove_old_pickwise()
+    import platform
+    log(f"--- Lockin {VERSION} install, Windows {platform.version()}, {platform.machine()}, to {DEST}")
+    try:
+        remove_old_pickwise()
+    except Exception as e:
+        log(f"removing old Pickwise failed: {e!r}")
     subprocess.run(["taskkill", "/IM", "Lockin.exe", "/F"], capture_output=True, creationflags=NO_WINDOW)  # update a running copy
     with zipfile.ZipFile(PAYLOAD) as z:
         names = z.namelist()
@@ -81,6 +119,7 @@ def install(desktop: bool, autostart: bool, progress):
     if autostart:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             winreg.SetValueEx(k, APP, 0, winreg.REG_SZ, f'"{EXE}" --minimized')
+    log("installed OK")
     progress(1.0)
 
 
@@ -133,6 +172,12 @@ def main():
             go.config(state="normal")
             return
         msg.config(text="Lockin is installed. Find it on your Desktop and in the Start menu.", fg="#3ecf8e")
+        if not has_webview2():  # without it Lockin can't open its window
+            msg.config(text="Lockin is installed, but this PC needs Microsoft WebView2 first.\nClick Get WebView2, install it, then launch Lockin.", fg="#f2c94c")
+            cancel.config(text="Close")
+            import webbrowser
+            go.config(text="Get WebView2", state="normal", command=lambda: webbrowser.open(WEBVIEW2))
+            return
         cancel.config(text="Close")
         go.config(text="Launch Lockin", state="normal", command=lambda: (subprocess.Popen([str(EXE)], cwd=str(DEST)), root.destroy()))
 
@@ -141,7 +186,9 @@ def main():
             install(desk.get(), auto.get(), lambda v: root.after(0, bar.config, {"value": v}))
             root.after(0, done)
         except Exception as e:  # show it instead of a silent failure
-            root.after(0, done, str(e))
+            import traceback
+            log(traceback.format_exc())
+            root.after(0, done, f"{e} (details: {LOG})")
 
     def start():
         go.config(state="disabled", text="Installing…")
