@@ -1,0 +1,21 @@
+{
+  "_help": "Streamers / players shown at the top of the search bar with all their accounts. Edit in Settings → Search, or here: {\"label\": \"Scrubnoob\", \"kind\": \"Streamer\", \"accounts\": [{\"name\": \"...\", \"tag\": \"...\", \"region\": \"NA\"}]}",
+  "players": [
+    {
+      "label": "NattyNatt",
+      "kind": "Streamer",
+      "accounts": [
+        {
+          "name": "NattyNatt",
+          "tag": "Lion",
+          "region": "NA"
+        },
+        {
+          "name": "NattyNatt",
+          "tag": "2005",
+          "region": "EUW"
+        }
+      ]
+    }
+  ]
+}

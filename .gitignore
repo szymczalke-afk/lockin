@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+data/
+.pytest_cache/
+build/
+dist/
+site/LockinSetup.exe

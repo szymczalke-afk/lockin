@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Lockin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+  <script>/* theme before first paint, so it doesn't flash */
+    document.documentElement.dataset.theme = localStorage.theme || "dark";
+    document.documentElement.dataset.palette = localStorage.palette || "hextech";</script>
+</head>
+<body>
+  <div id="upd-bar" class="upd-bar" hidden></div>
+  <header>
+    <div class="brand" id="brand" title="Your profile" role="link" tabindex="0">Lock<span>in</span></div>
+    <nav>
+      <button data-view="account" class="active">Profile</button>
+      <button data-view="draft">Draft</button>
+      <button data-view="builds">Runes &amp; Builds</button>
+      <button data-view="live">Live Game</button>
+      <button data-view="tierlist">Tier List</button>
+      <button data-view="patches">Patch Notes</button>
+    </nav>
+    <div class="hdr-space"></div>
+    <div class="search-wrap"><select id="search-region" title="Region"></select><input id="player-search" type="search" placeholder="Search player (Name#TAG)…" autocomplete="off"><div id="search-drop" hidden></div></div>
+    <div class="acct-wrap"><button id="acct-btn" class="me-pill off" title="Your accounts"><span id="client-status">League client not running</span></button><div id="acct-menu" hidden></div></div>
+    <button id="auth-btn" class="auth-btn">Log in</button>
+    <nav class="nav-end"><button data-view="settings" class="gear" title="Settings">⚙<span>Settings</span></button></nav>
+  </header>
+  <div id="auth-modal" class="modal" hidden>
+    <form id="auth-form" class="modal-box">
+      <div class="seg auth-tabs"><button type="button" data-am="login" class="active">Log in</button><button type="button" data-am="register">Register</button></div>
+      <p class="fineprint">A Lockin account keeps your own settings, favourites and saved players on this PC. It isn't your Riot account — don't reuse your Riot password.</p>
+      <label>Username<input id="auth-user" autocomplete="username" required minlength="3" maxlength="20"></label>
+      <label>Password<input id="auth-pass" type="password" autocomplete="current-password" required minlength="8"></label>
+      <p id="auth-err" class="bad"></p>
+      <div class="modal-btns"><button type="button" id="auth-cancel">Cancel</button><button type="submit" class="primary" id="auth-submit">Log in</button></div>
+    </form>
+  </div>
+
+  <main id="view-draft" hidden>
+    <section class="bans">
+      <h3>Bans</h3>
+      <div id="ban-slots" class="ban-row"></div>
+      <div class="tools">
+        <button id="live-toggle" title="Follow champ select in the League client">Live: on</button>
+        <button id="undo">Undo</button>
+        <button id="reset">Reset</button>
+      </div>
+    </section>
+
+    <div class="board">
+      <section class="team ally">
+        <h3>Your team</h3>
+        <div id="ally-slots"></div>
+      </section>
+
+      <section class="picker">
+        <div class="picker-head">
+          <input id="search" type="search" placeholder="Search champion…" autocomplete="off">
+          <span id="target-label" class="target-label"></span>
+        </div>
+        <div id="grid" class="grid"></div>
+      </section>
+
+      <section class="team enemy">
+        <h3>Enemy team</h3>
+        <div id="enemy-slots"></div>
+      </section>
+
+      <div class="side">
+        <div id="counter-warn" hidden></div>
+        <div class="side-tabs"><button data-side="sug" class="active">Suggestions</button><button data-side="runes">Runes &amp; spells <small id="runes-tab-champ"></small></button></div>
+      <section class="suggestions">
+        <div class="sug-head"><h3>Suggestions <small id="role-label"></small></h3><span id="sug-live" class="fineprint"></span></div>
+        <div id="data-warning" class="warning" hidden></div>
+        <div class="sug-boxes">
+          <div class="sug-box mine"><h4>Your picks <small>(favourites + champions you play)</small></h4><div id="mine-list"></div></div>
+          <div class="sug-box meta"><h4>Meta picks for this draft <small>(OP.GG, rated against current picks)</small></h4><div id="meta-list"></div></div>
+        </div>
+        <details class="explain"><summary>What do the numbers mean?</summary>
+          <p>Every champion gets a <b>score from 0 to 100</b>. 50 = average. Above 60 = good pick for this draft, below 45 = risky. It's a weighted mix of the parts below (weights in <code>config/weights.json</code>):</p>
+          <ul>
+            <li><b>Meta</b>: how strong the champion is this patch in your role (OP.GG win rate, corrected for how often it's played). "Meta 53" = slightly above average.</li>
+            <li><b>Matchup</b>: its win rate against the enemy in your lane. Shows "–" until your lane opponent is known.</li>
+            <li><b>Synergy</b>: win rate together with the champions your team already picked.</li>
+            <li><b>Team fit</b>: does your team need it? (AD/AP mix, frontline, engage, crowd control).</li>
+            <li><b>You</b>: your own results on it (OP.GG season, recent games) plus a bonus for games played.</li>
+          </ul>
+          <p>A part without data ("no data" / "–") is left out and the others count more. Hover a chip for its exact numbers. Lockin only uses public stats; it's not iTero's model (iTero doesn't publish how theirs works).</p>
+        </details>
+        <p class="fineprint">Options only, you decide. Scores update every time a champion is picked or banned.</p>
+      </section>
+
+      <section class="runes-sec" id="runes-sec" hidden>
+        <div class="sug-head"><h3>Runes &amp; spells <small id="runes-for"></small></h3>
+          <div id="rune-src" class="rune-src"></div></div>
+        <div id="runes-body"><p class="fineprint">Pick or click a champion.</p></div>
+      </section>
+      </div>
+    </div>
+  </main>
+
+  <main id="view-account" hidden>
+    <div id="account-body"></div>
+  </main>
+
+  <main id="view-live" hidden><section id="live-body"></section></main>
+
+  <main id="view-builds" hidden>
+    <div class="b-top">
+      <div class="b-champ-wrap"><button id="b-champ-btn">Pick a champion ▾</button>
+        <div id="b-champ-drop" hidden><input id="b-champ-search" type="search" placeholder="Search champion…" autocomplete="off"><div id="b-champ-grid" class="grid small"></div></div></div>
+      <div id="b-modes" class="seg"></div>
+      <div id="b-roles" class="tl-roles"></div>
+      <span class="fineprint" id="b-follow"></span>
+      <div class="b-actions"><button id="b-imp-runes" class="primary">Import runes</button><button id="b-imp-spells">Import spells</button><span id="b-msg" class="fineprint"></span></div>
+    </div>
+    <div class="b-grid">
+      <aside class="b-list" id="b-list"></aside>
+      <section class="b-main" id="b-main"><p class="fineprint">Pick a champion, or lock one in champ select: Lockin follows it.</p></section>
+    </div>
+  </main>
+
+  <main id="view-tierlist" hidden>
+    <section><div id="tier-body"></div></section>
+  </main>
+
+  <main id="view-patches" hidden>
+    <section>
+      <div class="pn-top"><input id="pn-search" type="search" placeholder="Search a champion…" autocomplete="off">
+        <label class="fineprint"><input type="checkbox" id="pn-fixes"> show bug fixes</label></div>
+      <div id="pn-grid" class="grid small"></div>
+      <div id="pn-body"></div>
+    </section>
+  </main>
+
+  <main id="view-settings" hidden>
+    <div class="set-wrap">
+      <aside class="set-nav">
+        <div class="set-me" id="set-me"></div>
+        <button data-go="set-accounts" class="active">Accounts</button>
+        <button data-go="set-draft">Draft</button>
+        <button data-go="set-builds">Runes &amp; Builds</button>
+        <button data-go="set-favs">Favourite champions</button>
+        <button data-go="set-search">Search: streamers</button>
+      </aside>
+      <div class="set-body" id="set-body">
+        <h2>League of Legends · Settings</h2>
+
+        <h3 class="set-h" id="set-accounts">Accounts</h3>
+        <div id="set-acc-cards" class="acc-cards"></div>
+
+        <h3 class="set-h" id="set-draft">Draft</h3>
+        <div class="set-card">
+          <div class="set-row"><div><b>Your role</b><small>Suggestions are for this role. In champ select your assigned position is used.</small></div>
+            <div id="role-buttons" class="seg"></div></div>
+        </div>
+
+        <div class="set-card" style="margin-top:8px">
+          <div class="set-row"><div><b>Stats data</b><small id="status-text">Loading…</small></div>
+            <button id="refresh" title="Download the latest stats from OP.GG">Refresh data</button></div>
+        </div>
+
+        <div class="set-card" style="margin-top:8px">
+          <div class="set-row"><div><b>Lockin version</b><small id="upd-text">Checking…</small></div>
+            <button id="upd-check">Check for updates</button></div>
+        </div>
+
+        <div class="set-card" style="margin-top:8px">
+          <div class="set-row"><div><b>Notifications</b><small>Desktop notification and a sound when a match is found, champ select starts and the game loads. Works while Lockin is open in a tab.</small></div>
+            <div class="seg" id="notif-seg"><button data-notif="on">On</button><button data-notif="off">Off</button></div></div>
+        </div>
+
+        <div class="set-card" style="margin-top:8px">
+          <div class="set-row"><div><b>Theme</b><small>Dark or light look.</small></div>
+            <div class="seg" id="theme-seg"><button data-theme-set="dark">Dark</button><button data-theme-set="light">Light</button></div></div>
+          <div class="set-row"><div><b>Colour theme</b><small>The whole look: background, panels and highlights. Pop-ups follow it too.</small></div><div class="palettes" id="palettes"></div></div>
+        </div>
+
+        <h3 class="set-h" id="set-builds">Runes &amp; Builds</h3>
+        <div class="set-card">
+          <div class="set-row"><div><b>Flash placement</b><small>Which key Flash goes on when you import summoner spells.</small></div>
+            <div id="flash-buttons" class="seg"><button data-flash="D">[D] Left</button><button data-flash="F">[F] Right</button></div></div>
+          <div class="set-row"><div><b>Auto-import runes &amp; spells</b><small>When you lock in a champion, Lockin sets its most played rune page and summoner spells by itself.</small></div>
+            <div id="auto-imp" class="seg"><button data-auto="on">On</button><button data-auto="off">Off</button></div></div>
+          <div class="set-row col"><div><b>Saved players</b><small>Their runes and build open automatically when you hover or pick that champion.</small></div>
+            <div id="saved-players"></div>
+            <div class="sp-form"><input id="sp-champ" list="sp-champs" placeholder="Champion"><datalist id="sp-champs"></datalist>
+              <input id="sp-id" placeholder="Riot ID (Name#TAG)"><select id="sp-region"></select><button id="sp-add" class="primary">Save</button></div></div>
+        </div>
+
+        <h3 class="set-h" id="set-favs">Favourite champions</h3>
+        <div class="set-card">
+          <div class="set-row col"><div><b>Up to 5 per role</b><small>Shown first in suggestions. Click a role row, then add champions; click a favourite to remove it.</small></div>
+            <div id="fav-settings"></div>
+            <div class="picker-head"><div id="fav-roles" class="tl-roles"></div>
+              <input id="fav-search" type="search" placeholder="Add a favourite for the selected role…" autocomplete="off"></div>
+            <div id="fav-grid" class="grid small"></div></div>
+        </div>
+        <h3 class="set-h" id="set-search">Search: streamers &amp; their accounts</h3>
+        <div class="set-card">
+          <div class="set-row col"><div><b>Known players</b><small>Type a name like "Scrubnoob" in the search bar and see all their accounts. Pros are found automatically (OP.GG pro list); streamers you add here.</small></div>
+            <div id="known-list"></div>
+            <div class="sp-form"><input id="kp-label" placeholder="Name (e.g. Scrubnoob)"><select id="kp-kind"><option>Streamer</option><option>Pro</option><option>Friend</option></select>
+              <input id="kp-id" placeholder="Account Riot ID (Name#TAG)"><select id="kp-region"></select><button id="kp-add" class="primary">Add account</button></div></div>
+        </div>
+        <p id="settings-msg" class="fineprint"></p>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

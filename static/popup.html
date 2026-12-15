@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lockin</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="popup.css">
+  <script>
+    document.documentElement.dataset.palette = localStorage.palette || "hextech";
+    addEventListener("storage", (e) => e.key === "palette" && (document.documentElement.dataset.palette = e.newValue || "hextech"));
+  </script>
+</head>
+<body class="pp">
+  <header class="pp-head">
+    <div class="pp-drag pywebview-drag-region" title="Drag to move">
+      <span class="pp-logo">L</span>
+      <b id="pp-title">Lockin</b>
+      <span id="pp-sub" class="pp-sub"></span>
+      <span id="pp-timer" class="pp-timer" hidden></span>
+    </div>
+    <button id="pp-app" class="pp-ctl" title="Open Lockin">⤢</button>
+    <button id="pp-close" class="pp-ctl" title="Hide">✕</button>
+  </header>
+  <div id="pp-body" class="pp-body"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

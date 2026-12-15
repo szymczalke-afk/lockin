@@ -1,0 +1,43 @@
+{
+  "_help": "All rating knobs. Parts are scored 0-100 (50 = neutral), then mixed with 'weights'. Parts without data are left out and the rest rescaled. Edits apply on the next click, no restart needed.",
+
+  "weights": { "meta": 0.30, "matchup": 0.20, "synergy": 0.10, "team_fit": 0.20, "personal": 0.20 },
+
+  "meta": {
+    "_help": "Win rate is pulled toward 50% by prior_games virtual games, so champions with few games (low pick rate) can't rank too high. scale: points per 1.0 of win rate (1000 => 55% = 100).",
+    "prior_games": 1000,
+    "scale": 1000,
+    "min_games": 500,
+    "min_role_rate": 0.1
+  },
+  "matchup": { "prior_games": 100, "scale": 500, "min_games": 50 },
+  "synergy": { "prior_games": 100, "scale": 500, "min_games": 50 },
+
+  "team_fit": {
+    "_help": "Points added to 50 for each gap the pick fills. min_allies: ally picks needed before team fit counts.",
+    "min_allies": 2,
+    "fills_damage": 20,
+    "one_sided_damage": 15,
+    "frontline": 15,
+    "engage": 15,
+    "cc": 10,
+    "cc_wanted": 2
+  },
+
+  "personal": {
+    "_help": "Your own results from the client's match history (Summoner's Rift games among your last 20, the client's limit). Few games are pulled toward 50%. experience_bonus: extra points for games played, full bonus at experience_full_games. pool_min_games: games needed to show a champion under 'Your pool'.",
+    "prior_games": 10,
+    "scale": 250,
+    "experience_bonus": 15,
+    "experience_full_games": 50,
+    "pool_min_games": 3
+  },
+
+  "match_score": {
+    "_help": "Lockin performance score (0-10) in match history: each player is ranked against the other nine on these stats, mixed with these weights. MVP = best score on the winning team, ACE = best on the losing team.",
+    "kda": 0.25, "kp": 0.20, "damage": 0.20, "gold": 0.10, "vision": 0.10, "taken": 0.10, "cs": 0.05
+  },
+
+  "min_reason_delta": 4,
+  "suggestions": { "meta_count": 8, "pool_count": 5 }
+}
