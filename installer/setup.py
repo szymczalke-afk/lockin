@@ -11,7 +11,7 @@ import zipfile
 from pathlib import Path
 from tkinter import ttk
 
-APP, VERSION, PUBLISHER = "Lockin", "1.0.1", "Lockin"
+APP, VERSION, PUBLISHER = "Lockin", "1.0.2", "Lockin"
 DEST = Path(os.environ["LOCALAPPDATA"]) / "Programs" / APP
 EXE = DEST / "Lockin.exe"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lockin"
