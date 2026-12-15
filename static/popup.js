@@ -144,16 +144,18 @@ async function loadSuggestions(d) {
   } catch { if (seq === sugSeq) $("pp-sug").innerHTML = '<p class="pp-fine">Couldn\'t load suggestions.</p>'; return; }
   if (seq !== sugSeq) return;
   const mine = new Set([...res.favourites, ...res.pool].map((c) => c.id));
-  const seen = new Set(), all = [...res.favourites, ...res.pool, ...res.meta]
-    .filter((c) => !seen.has(c.id) && seen.add(c.id))
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+  const byScore = (a, b) => (b.score ?? -1) - (a.score ?? -1);
+  const favs = new Set(res.favourites.map((c) => c.id)), seen = new Set();
+  // your favourites on top, then everything else, each best score first
+  const all = [...res.favourites.slice().sort(byScore), ...[...res.pool, ...res.meta].sort(byScore)]
+    .filter((c) => !seen.has(c.id) && seen.add(c.id));
   const PART = { meta: "Meta", matchup: "Lane", synergy: "Team", team_fit: "Comp", personal: "You" };
   $("pp-sug").innerHTML = all.map((c, i) => {
     const tone = c.score == null ? "none" : c.score >= 60 ? "good" : c.score >= 45 ? "ok" : "bad";
     const nums = Object.entries(c.parts).filter(([, p]) => p.score != null).map(([k, p]) => `${PART[k]} ${Math.round(p.score)}: ${p.note}`);
     return `<div class="pp-card" data-champ="${c.id}" style="animation-delay:${i * 30}ms" title="${esc([...c.reasons, "", ...nums, "", "Click: select it in the client with its runes and spells (you lock in)"].join("\n"))}">
       <i class="pp-rank">${i + 1}</i>${icon(c.id, "pp-cic")}
-      <div class="pp-cbody"><div class="pp-ctitle"><b>${esc(c.name)}</b>${mine.has(c.id) ? '<span class="pp-mine">You play it</span>' : ""}</div>
+      <div class="pp-cbody"><div class="pp-ctitle"><b>${esc(c.name)}</b>${favs.has(c.id) ? '<span class="pp-mine">★ Favourite</span>' : mine.has(c.id) ? '<span class="pp-mine">You play it</span>' : ""}</div>
         <small>${esc(c.reasons[0] || "")}</small></div>
       <span class="pp-score ${tone}">${c.score ?? "–"}</span>
     </div>`;

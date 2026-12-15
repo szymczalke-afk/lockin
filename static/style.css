@@ -784,3 +784,7 @@ html[data-palette] .subtabs button.active { background: none; color: var(--text)
 .upd-bar[hidden] { display: none; }
 .upd-bar small { color: var(--muted); }
 .upd-bar #upd-later { background: none; border: none; color: var(--muted); padding: 2px 6px; }
+
+/* last 10 games as small squares, 5 per row */
+.hs .hs-form { display: grid; grid-template-columns: repeat(5, 13px); gap: 3px; }
+.hs .hs-form i { width: 13px; height: 13px; border-radius: 3px; }
