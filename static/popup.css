@@ -280,3 +280,15 @@ body.ingame .pp-h { margin: 8px 0 4px; font-size: 11px; }
 body.ingame .pp-irow { grid-template-columns: 46px 1fr auto; padding: 3px 0; }
 body.ingame .pp-irow > span { font-size: 9.5px; }
 body.ingame .pp-fine { font-size: 10px; margin: 6px 0 0; }
+
+/* loading screen v3: only what matters */
+.lr { grid-template-columns: 40px minmax(180px, 1.4fr) 170px 80px minmax(200px, 1.2fr); gap: 12px; padding: 6px 12px; }
+.lr-cic { width: 40px; height: 40px; }
+.lr-who > span b { color: var(--text); font-weight: 700; }
+.lr-badges em { font-size: 10px; line-height: 16px; padding: 0 6px; }
+.lr-wr { display: flex; flex-direction: column; line-height: 1.2; }
+.lr-wr b { font-size: 15px; }
+.lr-met { display: flex; align-items: center; gap: 7px; line-height: 1.25; }
+.lr-met span { display: flex; flex-direction: column; }
+.lr-mic { width: 28px; height: 28px; border-radius: 7px; }
+body.draft .pp-sug { max-height: 300px; overflow-y: auto; align-content: start; padding-right: 2px; }

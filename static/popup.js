@@ -54,7 +54,7 @@ function renderDraft(d) {
     </div>
     ${d.bans.length ? `<div class="pp-bans">${d.bans.map((b) => icon(b, "pp-ban")).join("")}</div>` : ""}
     <div id="pp-counter"></div>
-    <h3 class="pp-h">Best picks <span>for ${ROLE_NAMES[me] || "you"}</span></h3>
+    <h3 class="pp-h">All picks <span>for ${ROLE_NAMES[me] || "you"}, best first</span></h3>
     <div id="pp-sug" class="pp-sug"><div class="pp-skel"></div><div class="pp-skel"></div><div class="pp-skel"></div><div class="pp-skel"></div></div>
     ${pick ? `<div id="pp-build" class="pp-build"><div class="pp-skel"></div></div><div id="pp-vs"></div>` : ""}
     <p class="pp-fine">Lockin suggests, you decide. Hover a pick for the numbers.</p>`;
@@ -140,13 +140,13 @@ async function loadSuggestions(d) {
   const seq = ++sugSeq;
   let res;
   try {
-    res = await api("/suggest", { my_role: d.my_role, allies: d.allies, enemies: d.enemies, bans: d.bans });
+    res = await api("/suggest", { my_role: d.my_role, allies: d.allies, enemies: d.enemies, bans: d.bans, every: true });
   } catch { if (seq === sugSeq) $("pp-sug").innerHTML = '<p class="pp-fine">Couldn\'t load suggestions.</p>'; return; }
   if (seq !== sugSeq) return;
   const mine = new Set([...res.favourites, ...res.pool].map((c) => c.id));
   const seen = new Set(), all = [...res.favourites, ...res.pool, ...res.meta]
     .filter((c) => !seen.has(c.id) && seen.add(c.id))
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1)).slice(0, 10);
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
   const PART = { meta: "Meta", matchup: "Lane", synergy: "Team", team_fit: "Comp", personal: "You" };
   $("pp-sug").innerHTML = all.map((c, i) => {
     const tone = c.score == null ? "none" : c.score >= 60 ? "good" : c.score >= 45 ? "ok" : "bad";
@@ -213,41 +213,25 @@ const tierText = (r) => (r ? `${r.tier}${r.division && !["Master", "Grandmaster"
 const emblem = (r) => `<img class="pp-emb" src="https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/${(r?.tier || "unranked").toLowerCase()}.svg" alt="" onerror="this.style.visibility='hidden'">`;
 const spellImg = (k) => (spells[k] ? `<img src="https://ddragon.leagueoflegends.com/cdn/${ddVersion}/img/spell/${spells[k]}" alt="">` : "");
 
-const LANE = { top: "top", jungle: "jungle", middle: "middle", mid: "middle", bottom: "bottom", bot: "bottom" };
-const ROLE_OF = { top: "top", jungle: "jungle", middle: "mid", bottom: "adc", utility: "support" };
-// the client's lane for bot and support is both "bottom", so those two never count as off-role
-const offRole = (main, pos) => !!(main && pos && LANE[main] && LANE[main] !== pos && !(LANE[main] === "bottom" && pos === "utility"));
 const ago = (t) => { const h = (Date.now() - t) / 36e5; return h < 1 ? "under an hour ago" : h < 48 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)} days ago`; };
 
 
 // one compact row per player, like a scoreboard: everything readable at a glance
-const ratio = (k) => (k ? ((k[0] + k[2]) / Math.max(1, k[1])).toFixed(1) : null);
 function playerRow(p, i) {
-  const st = p.stats || {}, sc = p.season_champ, first = p.tags.some((t) => t.first);
-  const solo = p.ranked.solo, flex = p.ranked.flex;
-  const rk = (r, q) => {
-    if (!r) return `<span class="lr-dim">${q} unranked</span>`;
-    const known = r.wins != null, g = known ? r.wins + r.losses : 0, w = known ? pct(r.wins, g) : null;
-    return `${emblem(r)}<span><b>${tierText(r)}</b> <small>${r.lp} LP</small><br><small>${known ? `<i class="${wrClass(w)}">${w}%</i> · ${g} games` : "WR hidden"}${q === "Flex" ? " · Flex" : ""}</small></span>`;
-  };
-  const cw = sc && sc[0] ? pct(sc[1], sc[0]) : null, rw = st.games ? pct(st.wins, st.games) : null, onWr = st.on_champ ? pct(st.on_champ_wins, st.on_champ) : null;
-  const badges = [
-    first ? `<em class="bad" title="${esc(p.tags.find((t) => t.first).why)}">FIRST TIME</em>` : "",
-    ...p.tags.filter((t) => !t.first && !/KDA|farm|farmer|in a row/i.test(t.t)).map((t) => `<em class="${t.kind}" title="${esc(t.why)}">${esc(t.t)}</em>`),
-    offRole(st.main_role, p.position) ? `<em class="mid" title="Most of their last games were ${esc(st.main_role)}">Off-role</em>` : "",
-    st.streak >= 3 ? `<em class="good">🔥 ${st.streak}W streak</em>` : st.streak <= -3 ? `<em class="bad">${-st.streak}L streak</em>` : "",
-  ].join("");
+  const r = p.ranked.solo || p.ranked.flex, q = p.ranked.solo ? "Solo" : p.ranked.flex ? "Flex" : "";
+  const known = r && r.wins != null, g = known ? r.wins + r.losses : 0, w = known ? pct(r.wins, g) : null;
+  const m = p.met;
+  const tags = p.tags.map((t) => `<em class="${t.kind}" title="${esc(t.why)}">${esc(t.first ? "First time" : t.t)}</em>`).join("");
   return `<div class="lr ${p.me ? "me" : ""}" style="animation-delay:${i * 35}ms">
-    <div class="lr-champ">${icon(p.champ, "lr-cic")}<span class="lr-sp">${(p.spells || []).map(spellImg).join("")}</span></div>
+    ${icon(p.champ, "lr-cic")}
     <div class="lr-who"><b>${esc(p.name || "?")}<small>#${esc(p.tag || "")}</small></b>
-      <span>${posIcon(p.position)}${esc(champs[p.champ]?.name || "")}${p.level ? ` · Lv ${p.level}` : ""}</span><div class="lr-badges">${badges}</div></div>
-    <div class="lr-rank">${rk(solo || flex, solo ? "Solo" : "Flex")}</div>
-    <div class="lr-c"><small>On champ (season)</small><b>${sc && sc[0] ? `${sc[0]} · <i class="${wrClass(cw)}">${cw}%</i>` : first ? '<i class="wr-low">first game</i>' : "–"}</b>
-      <small>${st.on_champ ? `${st.on_champ}/${st.games} recent · <i class="${wrClass(onWr)}">${onWr}%</i>${st.champ_kda ? ` · ${ratio(st.champ_kda)} KDA` : ""}` : "none recently"}</small></div>
-    <div class="lr-c"><small>Last ${st.games || 0}</small><b>${rw != null ? `<i class="${wrClass(rw)}">${rw}%</i> <small>${st.wins}W ${st.games - st.wins}L</small>` : "–"}</b>
-      <span class="lr-form">${(st.form || []).map((f) => `<i class="${f}"></i>`).join("")}</span></div>
-    <div class="lr-c"><small>KDA</small><b>${st.kda ? `${st.kda[0]}/<i class="wr-low">${st.kda[1]}</i>/${st.kda[2]}` : "–"}</b><small>${st.kda ? `${ratio(st.kda)} ratio` : ""}</small></div>
-    <div class="lr-last">${st.last_played ? ago(st.last_played) : ""}${flex && solo ? `<br><small>Flex ${tierText(flex)}</small>` : ""}</div>
+      <span>${posIcon(p.position)}${esc(champs[p.champ]?.name || "")}${p.level ? ` · <b>Lv ${p.level}</b>` : ""}</span>
+      <div class="lr-badges">${tags}</div></div>
+    <div class="lr-rank">${r ? `${emblem(r)}<span><b>${tierText(r)}</b> <small>${r.lp} LP${q === "Flex" ? " · Flex" : ""}</small></span>` : '<span class="lr-dim">Unranked</span>'}</div>
+    <div class="lr-wr">${known ? `<b class="${wrClass(w)}">${w}%</b><small>${g} games</small>` : r ? '<small>WR hidden</small>' : ""}</div>
+    <div class="lr-met">${p.me ? '<span class="lr-dim">You</span>' : m
+      ? `${icon(m.champ, "lr-mic")}<span><b>${ago(m.time)}</b><small>${m.with ? "with you" : "against you"} · <i class="${m.win ? "wr-hi" : "wr-low"}">${m.win ? "you won" : "you lost"}</i></small></span>`
+      : '<span class="lr-dim">Never played together</span>'}</div>
   </div>`;
 }
 
@@ -258,7 +242,7 @@ function renderLoading(lobby) {
     const rs = team.map((p) => p.ranked.solo).filter((r) => r && r.wins != null);
     return rs.length ? `${rs.length} ranked · avg ${Math.round(rs.reduce((s, r) => s + pct(r.wins, r.wins + r.losses), 0) / rs.length)}% WR` : "";
   };
-  const head = `<div class="lr lr-head"><span></span><span>Player</span><span>Rank</span><span>This champion</span><span>Recent form</span><span>KDA</span><span>Last game</span></div>`;
+  const head = `<div class="lr lr-head"><span></span><span>Player</span><span>Rank</span><span>Win rate</span><span>Last played with you</span></div>`;
   $("pp-body").innerHTML = `
     <div class="lt ally"><h4>Your team <small>${avg(lobby.allies)}</small></h4>${head}${lobby.allies.map(playerRow).join("")}</div>
     <div class="lt enemy"><h4>Enemy team <small>${avg(lobby.enemies)}</small></h4>${head}${lobby.enemies.map((p, i) => playerRow(p, i + 5)).join("")}</div>

@@ -267,9 +267,9 @@ def test_loading_tags():
     g = lambda c, w, cs=8.0, d=2: {"champ": c, "win": w, "k": 5, "d": d, "a": 5, "cspm": cs, "role": "top", "time": 0}  # noqa: E731
     games = [g("1", True)] * 4 + [g("1", False)] * 12
     t = [x["t"] for x in tags(games, "1", [120, 70])]
-    assert "One-trick" in t and "4 wins in a row" in t and "Good farmer" in t and "5.0 KDA" in t
+    assert "One-trick" in t and "4 wins in a row" in t and "Big farmer" in t and "5.0 KDA" in t
     t = [x["t"] for x in tags([g("2", False, 4.0, 10)] * 6, "1", None)]
-    assert "First time" in t and "Low farm" in t and "Dies a lot" in t and "6 losses in a row" in t
+    assert "First time" in t and "Low farm" in t and "Inter" in t and "6 losses in a row" in t
 
 
 
@@ -402,3 +402,19 @@ def test_select_champion_and_auto_import_helpers():
     s["actions"][0][0].update(completed=True, championId=103)
     assert importer.my_locked_pick(s) == 103
     assert importer.flash_side([14, 4], "D") == [4, 14] and importer.flash_side([4, 14], "F") == [14, 4]
+
+
+def test_played_with_keeps_last_game(tmp_path, monkeypatch):
+    from app import config
+    from app.client import played_with
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(played_with, "_mem", None)
+    me, a, b = "me", "p-a", "p-b"
+    g = lambda t, champ, team_b, win: {"created": t, "queue": "Ranked", "remake": False, "players": [  # noqa: E731
+        {"puuid": me, "team": 100, "win": win, "champion": "Zac"}, {"puuid": a, "team": 100, "champion": champ},
+        {"puuid": b, "team": team_b, "champion": "Zed"}]}
+    played_with.record([g(200, "Ahri", 200, True), g(100, "Lux", 100, False)], me)
+    assert played_with.last_game(a) == {"time": 200, "champ": "Ahri", "with": True, "win": True, "queue": "Ranked"}
+    assert played_with.last_game(b)["with"] is False and played_with.last_game(me) is None
+    monkeypatch.setattr(played_with, "_mem", None)  # saved on disk
+    assert played_with.last_game(a)["champ"] == "Ahri"

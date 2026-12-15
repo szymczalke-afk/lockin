@@ -201,7 +201,7 @@ def loading_place():
     hwnd = (ctypes.windll.user32.FindWindowW("RiotWindowClass", None)
             or ctypes.windll.user32.FindWindowW("RCLIENT", None))
     wl, wt, wr, wb = _work_area(hwnd)
-    width, height = min(1040, wr - wl - 40), min(850, wb - wt - 40)
+    width, height = min(900, wr - wl - 40), min(860, wb - wt - 40)
     return wl + (wr - wl - width) // 2, wt + (wb - wt - height) // 2, width, height
 
 

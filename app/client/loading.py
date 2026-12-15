@@ -85,7 +85,7 @@ def tags(games: list[dict], champ_id: str, season: list | None) -> list[dict]:
     if len(farm) >= 5:
         avg = sum(farm) / len(farm)
         if avg >= 7.5:
-            out.append({"t": "Good farmer", "kind": "good", "why": f"{avg:.1f} CS/min in last {len(farm)} games"})
+            out.append({"t": "Big farmer", "kind": "good", "why": f"{avg:.1f} CS/min in last {len(farm)} games"})
         elif avg < 5.5:
             out.append({"t": "Low farm", "kind": "bad", "why": f"{avg:.1f} CS/min in last {len(farm)} games"})
     if len(games) >= 5:
@@ -94,7 +94,7 @@ def tags(games: list[dict], champ_id: str, season: list | None) -> list[dict]:
         if kda >= 4:
             out.append({"t": f"{kda:.1f} KDA", "kind": "good", "why": f"last {len(games)} games"})
         elif d / len(games) >= 8:
-            out.append({"t": "Dies a lot", "kind": "bad", "why": f"{d / len(games):.1f} deaths per game, last {len(games)}"})
+            out.append({"t": "Inter", "kind": "bad", "why": f"{d / len(games):.1f} deaths per game, last {len(games)}"})
     return out
 
 

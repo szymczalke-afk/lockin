@@ -13,7 +13,7 @@ from app.client.champselect import to_draft
 from app.client.lcu import Lcu
 from app.client.matches import MatchHistory
 from app.client.account import Players
-from app.client import importer, social, players_index, loading
+from app.client import importer, social, players_index, loading, played_with
 from app.sources import probuilds
 from app.sources import opgg as opgg_mod
 from app.sources import patchnotes
@@ -57,6 +57,7 @@ class DraftIn(BaseModel):
     allies: dict[str, str] = {}
     enemies: dict[str, str] = {}
     bans: list[str] = []
+    every: bool = False  # pop-up: every viable champion for the role, not just the top few
 
 
 @app.get("/api/champions")
@@ -147,7 +148,10 @@ def suggest(d: DraftIn):
         personal = {"by_role": acc["champions"]["by_role"], "season": season.get("champions") or {}}
     draft = rating.Draft(my_role=role, allies=d.allies, enemies=d.enemies, bans=d.bans, personal=personal)
     stats = stats_store.load()
-    result = rating.suggest(draft, stats, config.weights(), config.champion_tags(),
+    cfg = config.weights()
+    if d.every:
+        cfg = cfg | {"suggestions": cfg["suggestions"] | {"meta_count": 999}}
+    result = rating.suggest(draft, stats, cfg, config.champion_tags(),
                             ddragon.load()["champions"], s["favourites"].get(role, []))
     has_details = bool(stats.get("details", {}).get(role))
     return result | {"role": role, "has_details": has_details}
@@ -213,7 +217,16 @@ def loading_screen():
         return {"phase": phase, "lobby": None}
     gid = ((lcu.get("/lol-gameflow/v1/session") or {}).get("gameData") or {}).get("gameId")
     if _lobby["key"] != gid or not _lobby["data"]:
-        _lobby["key"], _lobby["data"] = gid, loading.lobby(lcu, players, ddragon.load()["champions"], account.puuid, ddragon.key_to_id())
+        keys = ddragon.key_to_id()
+        try:  # your recent games, so "played with you" is up to date
+            played_with.record(history.get(keys, account.puuid, config.weights()["match_score"]) or [], account.puuid)
+        except Exception:
+            pass
+        data = loading.lobby(lcu, players, ddragon.load()["champions"], account.puuid, keys)
+        if data:
+            for p in data["allies"] + data["enemies"]:
+                p["met"] = None if p["me"] else played_with.last_game(p["puuid"])
+        _lobby["key"], _lobby["data"] = gid, data
     return {"phase": phase, "lobby": _lobby["data"]}
 
 
@@ -226,6 +239,7 @@ def matches():
     if games is None:
         raise HTTPException(503, "League client not running")
     _remember_game_players(games)
+    played_with.record(games, account.puuid)
     return games
 
 
