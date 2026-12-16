@@ -162,6 +162,12 @@ def team_fit_part(cid, d: Draft, cfg, tags, champions):
     return part(s, note, best[1] if best else None)
 
 
+def combine(parts: dict, w: dict):
+    used = {k: p for k, p in parts.items() if p["score"] is not None}
+    total_w = sum(w[k] for k in used)
+    return (round(sum(w[k] * p["score"] for k, p in used.items()) / total_w) if total_w else None), used
+
+
 def rate(cid, d: Draft, stats, cfg, tags, champions) -> dict:
     names = {k: v["name"] for k, v in champions.items()}
     parts = {
@@ -172,9 +178,7 @@ def rate(cid, d: Draft, stats, cfg, tags, champions) -> dict:
         "personal": personal_part(cid, d, cfg, names),
     }
     w = cfg["weights"]
-    used = {k: p for k, p in parts.items() if p["score"] is not None}
-    total_w = sum(w[k] for k in used)
-    score = round(sum(w[k] * p["score"] for k, p in used.items()) / total_w) if total_w else None
+    score, used = combine(parts, w)
 
     # Reasons: the 1-2 parts that move this pick furthest from neutral.
     ranked = sorted(used, key=lambda k: w[k] * abs(used[k]["score"] - 50), reverse=True)
@@ -182,11 +186,63 @@ def rate(cid, d: Draft, stats, cfg, tags, champions) -> dict:
                if used[k]["reason"] and abs(used[k]["score"] - 50) >= cfg["min_reason_delta"]][:2]
     if not reasons and "meta" in used:
         reasons = [f"About average this patch ({used['meta']['note']})"]
-    return {"id": cid, "name": names.get(cid, cid), "score": score, "parts": parts, "reasons": reasons}
+    det = stats.get("details", {}).get(d.my_role, {}).get(cid) or {}
+    syn = {r: p for r, a in d.allies.items() if r != d.my_role
+           and (p := (det.get("synergy", {}).get(r) or {}).get(a)) and p[0] >= cfg["synergy"]["min_games"]}
+    out = {"id": cid, "name": names.get(cid, cid), "score": score, "parts": parts, "reasons": reasons,
+           # for the hover preview: what this pick adds to the team, with real numbers only
+           "preview": {"dmg": damage(cid, tags, champions), "tags": tags.get(cid, {}).get("tags", []), "synergy": syn}}
+    out["radar"] = radar(cid, d, stats, cfg, champions, parts, score)
+    return out
+
+
+def realistic_enemies(d: Draft, stats, cfg) -> list:
+    """Champions the enemy can still realistically pick into your lane: played in this role
+    this patch (same bar as meta suggestions) and at least `min_share` of the role's games."""
+    m, rc = cfg["meta"], cfg["radar"]
+    rows = stats.get("meta", {}).get(d.my_role, {})
+    total = sum(r["play"] for r in rows.values()) or 1
+    taken = d.taken()
+    return [c for c, r in rows.items() if c not in taken and r["play"] >= m["min_games"]
+            and r["role_rate"] >= m["min_role_rate"] and r["play"] / total >= rc["min_share"]]
+
+
+def radar(cid, d: Draft, stats, cfg, champions, parts, now) -> dict:
+    """Counter Radar: re-rate the pick against every champion the enemy can still put in your lane.
+    now = rating as the draft stands; worst = rating after the worst realistic counter-pick."""
+    rc = cfg["radar"]
+    if d.enemies.get(d.my_role):
+        return {"state": "set", "now": now}  # lane opponent known: nothing left to counter-pick
+    det = stats.get("details", {}).get(d.my_role, {}).get(cid)
+    pool = [e for e in d.__dict__.get("_radar_pool") or realistic_enemies(d, stats, cfg) if e != cid]
+    if not det or now is None:
+        return {"state": "nodata", "now": now, "tested": 0, "pool": len(pool)}
+    names = {k: v["name"] for k, v in champions.items()}
+    w, mc = cfg["weights"], cfg["matchup"]
+    tested = []
+    for e in pool:
+        pair = det["matchups"].get(e)
+        if not pair or pair[0] < mc["min_games"]:
+            continue
+        play, win = pair
+        ms = clamp(50 + (shrunk_wr(play, win, mc["prior_games"]) - 0.5) * mc["scale"])
+        score, _ = combine(parts | {"matchup": part(ms, "")}, w)
+        tested.append((score, e, play, win))
+    if len(tested) < rc["min_tested"]:
+        return {"state": "nodata", "now": now, "tested": len(tested), "pool": len(pool)}
+    tested.sort()
+    worst = tested[0][0]
+    # Safe = even the worst realistic counter-pick leaves it an OK pick; Risky = one makes it a bad pick
+    label = "safe" if worst >= rc["safe_floor"] else "risky"
+    threats = [{"id": e, "name": names.get(e, e), "score": sc, "play": play, "win": win}
+               for sc, e, play, win in tested[:3] if sc < now]
+    return {"state": "ok", "now": now, "worst": worst, "label": label, "tested": len(tested),
+            "pool": len(pool), "threats": threats}
 
 
 def suggest(d: Draft, stats, cfg, tags, champions, favourites: list) -> dict:
     taken = d.taken()
+    d.__dict__["_radar_pool"] = realistic_enemies(d, stats, cfg)  # same for every card: work it out once
     favs = [rate(c, d, stats, cfg, tags, champions) for c in favourites if c not in taken and c in champions]
     favs.sort(key=lambda r: -1 if r["score"] is None else r["score"], reverse=True)
 
@@ -210,4 +266,8 @@ def suggest(d: Draft, stats, cfg, tags, champions, favourites: list) -> dict:
     pool_cards = sorted((rate(c, d, stats, cfg, tags, champions) for c in mine),
                         key=lambda r: -1 if r["score"] is None else r["score"], reverse=True)
     meta = [m for m in meta if m["id"] not in mine]
-    return {"favourites": favs, "pool": pool_cards, "meta": meta}
+    team = {side: {r: {"dmg": damage(c, tags, champions), "tags": tags.get(c, {}).get("tags", [])}
+                   for r, c in getattr(d, side).items() if c and r != (d.my_role if side == "allies" else None)}
+            for side in ("allies", "enemies")}
+    return {"favourites": favs, "pool": pool_cards, "meta": meta, "team": team,
+            "radar_pool": len(d.__dict__["_radar_pool"])}

@@ -36,17 +36,34 @@ const sorted = () => Object.values(champs).sort((a, b) => a.name.localeCompare(b
 const matches = (c, q) => c.name.toLowerCase().replace(/[^a-z0-9]/g, "").includes(q.toLowerCase().replace(/[^a-z0-9]/g, ""));
 
 // ---------- draft board ----------
+let lastRes = null;        // last /api/suggest answer for the real draft
+let previewCard = null;    // pick hovered in the list: ghost in your slot, duo numbers on allies, comp change
+let hoverPlace = null;     // champion hovered in the grid: shown in the target slot, ratings re-run as if placed
+let dataStatus = null;     // /api/status: stats download progress
+const esc = Picks.esc;
+
 function taken() {
   return new Set([...Object.values(draft.allies), ...Object.values(draft.enemies), ...draft.bans].filter(Boolean));
 }
 
 function slotHtml(group, key, id, label) {
-  const active = draft.target.group === group && draft.target.key === key ? " active" : "";
-  const you = group === "allies" && key === myRole() ? " you" : "";
+  const active = !draft.live && draft.target.group === group && draft.target.key === key ? " active" : "";
+  const you = group === "allies" && key === myRole();
   if (you && !id && draft.my_pick) id = draft.my_pick; // your hover/lock from the client
-  return `<div class="slot${active}${you}" data-group="${group}" data-key="${key}">
-    ${id ? icon(id) : `<div class="empty"></div>`}
-    <div class="slot-text"><span class="slot-role">${label}${you ? " · you" : ""}</span><span>${id ? champs[id].name : ""}</span></div>
+  let ghost = null, badge = "";
+  if (!id && hoverPlace && draft.target.group === group && draft.target.key === key) ghost = hoverPlace;
+  if (!id && you && previewCard) ghost = previewCard.id;
+  if (previewCard && group === "allies" && !you && id) {
+    const p = previewCard.preview.synergy[key];
+    badge = p ? `<span class="dv-syn ${p[1] / p[0] >= 0.5 ? "good" : "bad"}" title="${esc(previewCard.name)} with ${esc(champs[id].name)}: ${(100 * p[1] / p[0]).toFixed(1)}% in ${p[0].toLocaleString()} games">${(100 * p[1] / p[0]).toFixed(1)}%</span>`
+      : `<span class="dv-syn none" title="No duo data for this pair">–</span>`;
+  }
+  if (previewCard && group === "enemies" && key === myRole() && !id && previewCard.radar?.threats?.length)
+    badge = `<span class="dv-threats" title="Most likely to counter ${esc(previewCard.name)}">${previewCard.radar.threats.map((t) => icon(t.id, "dv-tic")).join("")}</span>`;
+  const shown = id || ghost;
+  return `<div class="slot${active}${you ? " you" : ""}${ghost && !id ? " ghost" : ""}" data-group="${group}" data-key="${key}" title="${draft.live ? "" : "Click to fill this slot · right-click to clear"}">
+    ${shown ? icon(shown) : `<div class="empty"></div>`}
+    <div class="slot-text"><span class="slot-role">${label}${you ? " · you" : ""}</span><span class="slot-name">${shown ? champs[shown].name : ""}</span></div>${badge}
   </div>`;
 }
 
@@ -54,22 +71,44 @@ function renderBoard() {
   $("ally-slots").innerHTML = ROLES.map((r) => slotHtml("allies", r, draft.allies[r], ROLE_NAMES[r])).join("");
   $("enemy-slots").innerHTML = ROLES.map((r) => slotHtml("enemies", r, draft.enemies[r], ROLE_NAMES[r])).join("");
   $("ban-slots").innerHTML = draft.bans.map((id, i) => {
-    const active = draft.target.group === "bans" && draft.target.key === i ? " active" : "";
-    return `<div class="ban${active}${i === 5 ? " gap" : ""}" data-group="bans" data-key="${i}" title="Ban ${i + 1}">${id ? icon(id) : ""}</div>`;
+    const active = !draft.live && draft.target.group === "bans" && draft.target.key === i ? " active" : "";
+    const ghost = !id && hoverPlace && draft.target.group === "bans" && draft.target.key === i ? hoverPlace : null;
+    return `<div class="ban${active}${i === 5 ? " gap" : ""}${ghost ? " ghost" : ""}" data-group="bans" data-key="${i}" title="${i < 5 ? "Your team's" : "Enemy"} ban ${i % 5 + 1}">${id || ghost ? icon(id || ghost) : ""}</div>`;
   }).join("");
   const t = draft.target;
-  $("target-label").textContent = draft.live ? "Live from client" : t.group === "bans" ? `Placing: ban ${t.key + 1}`
-    : `Placing: ${t.group === "allies" ? "ally" : "enemy"} ${ROLE_NAMES[t.key]}`;
-  $("live-toggle").textContent = live.on ? "Live: on" : "Live: off";
+  $("target-label").innerHTML = draft.live ? "Following champ select in the client. Click a slot to edit by hand."
+    : `Next click fills: <b>${t.group === "bans" ? `${t.key < 5 ? "your team's" : "enemy"} ban ${t.key % 5 + 1}` : `${t.group === "allies" ? "your team's" : "enemy"} ${ROLE_NAMES[t.key]}`}</b>`;
+  $("live-toggle").textContent = live.on ? "● Live" : "Live: off";
   $("live-toggle").classList.toggle("on", live.on && live.connected);
+  $("dv-roles").innerHTML = ROLES.map((r) => `<button role="radio" aria-checked="${r === myRole()}" class="${r === myRole() ? "active" : ""}" data-role="${r}">${ROLE_NAMES[r]}</button>`).join("");
+  renderComp();
   renderGrid();
+}
+
+// your team's damage mix and what it has, plus what the hovered pick would add
+function renderComp() {
+  const team = Object.values(lastRes?.team?.allies || {});
+  const sum = (list) => {
+    let ad = 0, ap = 0, mixed = 0;
+    for (const x of list) { if (x.dmg === "AD") ad++; else if (x.dmg === "AP") ap++; else if (x.dmg === "MIXED") mixed++; }
+    const has = (t) => list.some((x) => x.tags.includes(t));
+    return { ad, ap, mixed, front: has("frontline"), engage: has("engage"), cc: list.filter((x) => x.tags.includes("cc")).length };
+  };
+  const now = sum(team), add = previewCard ? sum([...team, previewCard.preview]) : null;
+  if (!team.length && !add) { $("dv-comp").innerHTML = '<span class="dv-h">Your comp</span><span class="dv-dim">fills in as your team picks</span>'; return; }
+  const c = add || now, tot = Math.max(1, c.ad + c.ap + c.mixed);
+  const flag = (k, label) => `<span class="dv-flag${c[k] ? " on" : ""}${add && add[k] && !now[k] ? " new" : ""}">${c[k] ? "✓" : "✗"} ${label}</span>`;
+  $("dv-comp").innerHTML = `<span class="dv-h">Your comp${add ? ` <b>+ ${esc(previewCard.name)}</b>` : ""}</span>
+    <div class="dv-dmg" title="Physical / mixed / magic damage dealers"><i class="ad" style="width:${100 * c.ad / tot}%"></i><i class="mx" style="width:${100 * c.mixed / tot}%"></i><i class="ap" style="width:${100 * c.ap / tot}%"></i></div>
+    <span class="dv-dmgtxt">AD ${c.ad} · AP ${c.ap}${c.mixed ? ` · Mixed ${c.mixed}` : ""}</span>${flag("front", "Frontline")}${flag("engage", "Engage")}
+    <span class="dv-flag${c.cc ? " on" : ""}${add && add.cc > now.cc ? " new" : ""}">CC ${c.cc}</span>`;
 }
 
 function renderGrid() {
   const q = $("search").value, used = taken();
   $("grid").innerHTML = sorted().filter((c) => matches(c, q)).map((c) =>
     `<button class="champ${used.has(c.id) ? " used" : ""}" data-id="${c.id}" ${used.has(c.id) ? "disabled" : ""}>
-      ${icon(c.id)}<span>${c.name}</span></button>`).join("");
+      ${icon(c.id)}<span>${c.name}</span></button>`).join("") || `<p class="fineprint">No champion matches “${esc(q)}”.</p>`;
 }
 
 function nextTarget() {
@@ -91,39 +130,27 @@ function stopLive() {
   if (draft.live) { draft.live = false; live.on = false; }
 }
 
+function placeInto(d, id) {
+  const { group, key } = d.target;
+  if (group === "bans") d.bans[key] = id;
+  else d[group][key] = id;
+}
+
 function place(id) {
   history.push(JSON.stringify(draft));
   stopLive();
-  const { group, key } = draft.target;
-  if (group === "bans") draft.bans[key] = id;
-  else draft[group][key] = id;
+  placeInto(draft, id);
   draft.target = nextTarget();
+  hoverPlace = null;
   $("search").value = "";
   update();
 }
 
 function update() {
+  previewCard = null;
+  hoverPlace = null;
   renderBoard();
   loadSuggestions();
-  renderCounter();
-}
-
-// warns when the enemy laner counters your pick, and shows a few champions that do well into them
-let counterSeq = 0;
-async function renderCounter() {
-  const box = $("counter-warn"), role = myRole(), enemy = draft.enemies[role], mine = draft.allies[role] || draft.my_pick, seq = ++counterSeq;
-  if (!enemy) { box.hidden = true; return; }
-  const d = await api(`/api/counter?role=${role}&enemy=${enemy}&mine=${mine || ""}`).catch(() => ({ available: false }));
-  if (seq !== counterSeq) return;
-  if (!d.available) { box.hidden = true; return; }
-  const wr = d.mine ? d.mine[1] / d.mine[0] : null, n = champs[enemy].name;
-  const level = wr == null ? "info" : wr < 0.47 ? "bad" : wr < 0.49 ? "warn" : "good";
-  if (mine && level === "good") { box.hidden = true; return; }
-  const alts = d.best.slice(0, 4).map((b) => `<span class="cw-alt" title="${Math.round((100 * b.win) / b.play)}% in ${b.play.toLocaleString()} games">${icon(b.id)}${Math.round((100 * b.win) / b.play)}%</span>`).join("");
-  box.className = `counter-warn ${level}`;
-  box.innerHTML = `<b>${mine && wr != null ? `${level === "info" ? "" : "⚠ "}${champs[mine].name} vs ${n}: ${Math.round(100 * wr)}% win rate <small>(${d.mine[0].toLocaleString()} games)</small>` : `Enemy ${ROLE_NAMES[role]}: ${n}`}</b>
-    ${alts ? `<div class="cw-alts"><small>Do well into ${n}:</small>${alts}</div>` : ""}`;
-  box.hidden = false;
 }
 
 $("grid").addEventListener("click", (e) => {
@@ -135,6 +162,7 @@ for (const id of ["ally-slots", "enemy-slots", "ban-slots"]) {
     const s = e.target.closest("[data-group]");
     if (!s) return;
     const key = s.dataset.group === "bans" ? Number(s.dataset.key) : s.dataset.key;
+    if (draft.live) { history.push(JSON.stringify(draft)); stopLive(); }
     draft.target = { group: s.dataset.group, key };
     renderBoard();
     $("search").focus();
@@ -151,64 +179,196 @@ for (const id of ["ally-slots", "enemy-slots", "ban-slots"]) {
     update();
   });
 }
+$("dv-roles").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-role]");
+  if (!b || b.dataset.role === myRole()) return;
+  history.push(JSON.stringify(draft));
+  stopLive();
+  draft.my_role = b.dataset.role;
+  if (draft.target.group === "allies" && draft.target.key === myRole()) draft.target = { group: "enemies", key: myRole() };
+  lastRes = null;  // different role: new list, so show the skeleton instead of animating
+  update();
+});
 $("search").addEventListener("input", renderGrid);
 $("search").addEventListener("keydown", (e) => {
-  // Enter picks the first match.
-  if (e.key !== "Enter") return;
+  if (e.key === "Escape") { $("search").value = ""; renderGrid(); }
+  if (e.key !== "Enter") return;  // Enter places the first match
   const first = $("grid").querySelector(".champ:not(.used)");
   if (first) place(first.dataset.id);
 });
-$("undo").addEventListener("click", () => {
-  if (history.length) { draft = JSON.parse(history.pop()); update(); }
-});
+function undo() { if (history.length) { draft = JSON.parse(history.pop()); update(); } }
+$("undo").addEventListener("click", undo);
 $("reset").addEventListener("click", () => {
   history.push(JSON.stringify(draft));
-  draft = emptyDraft();
+  stopLive();
+  draft = { ...emptyDraft(), my_role: draft.my_role };  // keep the role you're drafting for
   update();
 });
+document.addEventListener("keydown", (e) => {
+  if ($("view-draft").hidden || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "z") return;
+  if (e.target.matches?.("input, textarea") && e.target.value) return;  // let the box undo its own text
+  e.preventDefault(); undo();
+});
+
+// grid hover: preview the champion in the target slot and re-rate every pick as if it were placed
+let hoverTimer = null;
+const previewCache = new Map();
+$("grid").addEventListener("mouseover", (e) => {
+  const b = e.target.closest(".champ:not(.used)");
+  if (!b || b.dataset.id === hoverPlace) return;
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => previewPlace(b.dataset.id), 140);
+});
+$("grid").addEventListener("mouseleave", () => { clearTimeout(hoverTimer); endPlacePreview(); });
+async function previewPlace(id) {
+  if (!lastRes) return;
+  hoverPlace = id;
+  renderBoard();
+  const t = draft.target;
+  if (t.group === "allies" && t.key === myRole()) {  // your own slot: just inspect that pick
+    const c = [...lastRes.favourites, ...lastRes.pool, ...lastRes.meta].find((x) => x.id === id);
+    if (c) renderPicks(lastRes, { focus: id, kicker: "If you pick" });
+    return;
+  }
+  const d = JSON.parse(JSON.stringify(draft));
+  placeInto(d, id);
+  const body = draftBody(d), key = JSON.stringify(body);
+  let res = previewCache.get(key);
+  if (!res) {
+    try { res = await api("/api/suggest", body); } catch { return; }
+    if (previewCache.size > 60) previewCache.clear();
+    previewCache.set(key, res);
+  }
+  if (hoverPlace !== id) return;
+  const who = t.group === "bans" ? "is banned" : `goes ${t.group === "allies" ? "to your" : "enemy"} ${ROLE_NAMES[t.key]}`;
+  renderPicks(res, { base: lastRes, banner: `<b>Preview:</b> if ${esc(champs[id].name)} ${who}. Click to place it.` });
+}
+function endPlacePreview() {
+  if (!hoverPlace) return;
+  hoverPlace = null;
+  renderBoard();
+  if (lastRes) renderPicks(lastRes);
+}
 
 // ---------- suggestions ----------
 let suggestSeq = 0;
-async function loadSuggestions() {
-  const seq = ++suggestSeq;
-  const body = {
-    my_role: draft.my_role || null,
-    allies: Object.fromEntries(Object.entries(draft.allies).filter(([, v]) => v)),
-    enemies: Object.fromEntries(Object.entries(draft.enemies).filter(([, v]) => v)),
-    bans: draft.bans.filter(Boolean),
+function draftBody(d = draft) {
+  return {
+    my_role: d.my_role || null,
+    allies: Object.fromEntries(Object.entries(d.allies).filter(([, v]) => v)),
+    enemies: Object.fromEntries(Object.entries(d.enemies).filter(([, v]) => v)),
+    bans: d.bans.filter(Boolean),
+    every: true,
   };
-  const res = await api("/api/suggest", body);
+}
+async function loadSuggestions() {
+  const seq = ++suggestSeq, body = draftBody();
+  if (!lastRes) { $("dv-insp").innerHTML = Picks.skeleton(7); $("dv-list").innerHTML = ""; }
+  let res;
+  try { res = await api("/api/suggest", body); }
+  catch (e) {
+    if (seq !== suggestSeq) return;
+    $("dv-insp").innerHTML = Picks.state("Couldn't reach Lockin's engine", `It may be restarting. (${e.message})`, '<button id="dv-retry">Try again</button>');
+    $("dv-list").innerHTML = "";
+    $("dv-retry").onclick = loadSuggestions;
+    return;
+  }
   if (seq !== suggestSeq) return; // a newer click already asked
-  $("role-label").textContent = `for ${ROLE_NAMES[res.role]}`;
-  const warn = $("data-warning");
-  warn.hidden = res.has_details;
-  warn.textContent = "No matchup/synergy data for this role yet. Press “Refresh data”.";
-  const fav = new Set(settings.favourites[res.role] || []);
-  const mine = [...res.favourites, ...res.pool].sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
-  $("mine-list").innerHTML = mine.length ? mine.map((c) => card(c, fav.has(c.id) ? "Favourite" : "You play it")).join("")
-    : `<p class="fineprint">No favourites or recent games for ${ROLE_NAMES[res.role]}. Add favourites in Settings.</p>`;
-  $("meta-list").innerHTML = res.meta.length ? res.meta.map((c) => card(c)).join("")
-    : `<p class="fineprint">No stats cached. Press “Refresh data”.</p>`;
-  const picks = Object.keys(body.allies).length + Object.keys(body.enemies).length;
+  const base = lastRes && lastRes.role === res.role ? lastRes : null;
+  lastRes = res;
+  previewCache.clear();
+  $("role-label").textContent = `· ${ROLE_NAMES[res.role]}`;
+  renderPicks(res, { base, fade: true });
+  renderComp();
   syncRuneChamp();
-  $("sug-live").textContent = `${draft.live ? "● Live · " : ""}${picks} picks, ${body.bans.length} bans · updated ${new Date().toLocaleTimeString()}`;
+  const picks = Object.keys(body.allies).length + Object.keys(body.enemies).length;
+  $("sug-live").textContent = `${draft.live ? "Live" : "Manual"} · ${picks} picked · ${body.bans.length} banned`;
 }
 
-const PART_NAMES = { meta: "Meta", matchup: "Matchup", synergy: "Synergy", team_fit: "Team fit", personal: "You" };
-function card(s, tag) {
-  const score = s.score ?? "–";
-  const tone = s.score == null ? "none" : s.score >= 60 ? "good" : s.score >= 45 ? "ok" : "bad";
-  const chips = Object.entries(s.parts).map(([k, p]) =>
-    `<span class="chip${p.score == null ? " nodata" : ""}" title="${p.note}">${PART_NAMES[k]} ${p.score != null ? Math.round(p.score) : p.note === "no data" ? "· no data" : "· –"}</span>`).join("");
-  const reasons = s.reasons.map((r) => `<li>${r}</li>`).join("");
-  return `<div class="card" data-rune-champ="${s.id}" title="${s.reasons.join(" · ").replace(/"/g, "&quot;")}">
-    ${champs[s.id] ? icon(s.id, "card-icon") : ""}
-    <div class="card-body">
-      <div class="card-title"><strong>${s.name}</strong>${tag ? `<span class="card-tag">${tag}</span>` : ""}<span class="score ${tone}">${score}</span></div>
-      <ul class="reasons">${reasons}</ul>
-      <div class="chips">${chips}</div>
-    </div>
-  </div>`;
+// opts: base (older result: show ▲▼ changes), focus (champion for the inspector), banner, kicker, fade
+function renderPicks(res, opts = {}) {
+  const fav = settings.favourites[res.role] || [];
+  const { list, best } = Picks.order(res, fav);
+  const insp = $("dv-insp"), box = $("dv-list");
+  renderBanner(res, opts.banner);
+  if (!list.length) {
+    const none = !dataStatus?.patch;
+    insp.innerHTML = Picks.state(none ? "No stats yet" : `No ${ROLE_NAMES[res.role]} champions left`,
+      none ? "Lockin needs this patch's stats from OP.GG once (about a minute for your role)." : "Everything playable is picked or banned.",
+      none ? '<button class="primary" id="dv-dl">Download stats</button>' : "");
+    box.innerHTML = "";
+    if ($("dv-dl")) $("dv-dl").onclick = startRefresh;
+    return;
+  }
+  const deltas = new Map();
+  if (opts.base) {
+    const old = new Map([...opts.base.favourites, ...opts.base.pool, ...opts.base.meta].map((c) => [c.id, c.score]));
+    for (const c of list) { const o = old.get(c.id); if (o != null && c.score != null && c.score !== o) deltas.set(c.id, c.score - o); }
+  }
+  const ctx = { icon, fav: new Set(fav), mine: new Set(res.pool.map((c) => c.id)), deltas, canBan: draft.bans.some((b) => !b),
+                clickHint: "Click: runes & spells", laners: `${ROLE_NAMES[res.role].toLowerCase()} picks`, focus: opts.focus };
+  const focus = (opts.focus && list.find((c) => c.id === opts.focus)) || best;
+  insp.innerHTML = Picks.inspector(focus, { ...ctx, kicker: opts.kicker || (focus === best ? `Best pick for ${ROLE_NAMES[res.role]}` : "Preview") });
+  const nFav = list.filter((c) => ctx.fav.has(c.id)).length;
+  const rows = list.map((c, i) => (i === 0 && nFav ? '<div class="lk-sep">Your favourites</div>' : "")
+    + (i === nFav ? `<div class="lk-sep">Best for this draft${nFav ? "" : ""}</div>` : "") + Picks.row(c, i, ctx)).join("");
+  Picks.flip(box, rows);
+  box.classList.toggle("fade-deltas", !!opts.fade);
+}
+
+function renderBanner(res, extra) {
+  const el = $("dv-banner"), p = dataStatus?.progress;
+  let html = "";
+  if (extra) html = `<div class="lk-banner lk-preview">${extra}</div>`;
+  else if (p?.running) html = `<div class="lk-banner"><span>Downloading matchups${p.role ? ` · <b>${ROLE_NAMES[p.role] || p.role}</b>` : ""}</span>
+      <span class="lk-prog"><i style="width:${Math.round(100 * p.done / Math.max(1, p.total))}%"></i></span><span>${p.done}/${p.total}</span></div>`;
+  else if (res && !res.has_details) html = `<div class="lk-banner"><span>No matchup data for ${ROLE_NAMES[res.role]} yet: Lane, Duo and Counter Radar are empty.</span><button id="dv-dl2">Download</button></div>`;
+  if (el.innerHTML !== html) el.innerHTML = html;
+  if ($("dv-dl2")) $("dv-dl2").onclick = startRefresh;
+}
+
+// list hover: preview that pick in the draft (ghost in your slot, duo numbers, comp change, likely counters)
+let rowLeave = null;
+$("dv-list").addEventListener("mouseover", (e) => {
+  const r = e.target.closest(".lk-row");
+  if (!r || !lastRes || hoverPlace) return;
+  clearTimeout(rowLeave);
+  if (previewCard?.id === r.dataset.champ) return;
+  previewCard = [...lastRes.favourites, ...lastRes.pool, ...lastRes.meta].find((c) => c.id === r.dataset.champ) || null;
+  if (!previewCard) return;
+  renderBoard();
+  const fav = settings.favourites[lastRes.role] || [];
+  $("dv-insp").innerHTML = Picks.inspector(previewCard, { icon, fav: new Set(fav), mine: new Set(lastRes.pool.map((c) => c.id)),
+    canBan: draft.bans.some((b) => !b), kicker: "Preview", laners: `${ROLE_NAMES[lastRes.role].toLowerCase()} picks` });
+});
+$("dv-list").addEventListener("mouseleave", () => {
+  rowLeave = setTimeout(() => { if (!previewCard || !lastRes) return; previewCard = null; renderBoard(); renderPicks(lastRes); }, 120);
+});
+$("dv-insp").addEventListener("mouseenter", () => clearTimeout(rowLeave));
+$("dv-insp").addEventListener("mouseleave", () => $("dv-list").dispatchEvent(new Event("mouseleave")));
+// a threat in the inspector: ban it (manual drafting)
+$("dv-insp").addEventListener("click", (e) => {
+  const t = e.target.closest("[data-threat]");
+  if (!t) return;
+  e.stopPropagation();
+  const i = draft.bans.findIndex((b) => !b);
+  if (i < 0 || taken().has(t.dataset.threat)) return;
+  history.push(JSON.stringify(draft));
+  stopLive();
+  draft.bans[i] = t.dataset.threat;
+  update();
+});
+$("dv-list").addEventListener("click", (e) => {
+  const r = e.target.closest(".lk-row");
+  if (r) { runePicked = true; loadRunes(r.dataset.champ); showSide("runes"); }
+});
+$("dv-insp").addEventListener("click", (e) => {
+  const r = e.target.closest(".lk-insp");
+  if (r && !e.target.closest("[data-threat]")) { runePicked = true; loadRunes(r.dataset.champ); showSide("runes"); }
+});
+async function startRefresh() {
+  await api(`/api/refresh?role=${myRole()}`, {}).catch(() => null);
+  loadStatus();
 }
 
 // ---------- runes & spells ----------
@@ -285,14 +445,10 @@ function renderRunes(el = $("runes-body"), d = runeData, champId = runeShown) {
     el.querySelector(".imp-msg").textContent = r.ok ? "Summoner spells set." : `Couldn't import: ${r.error}`;
   };
 }
-document.addEventListener("click", (e) => {
-  const c = e.target.closest("[data-rune-champ]");
-  if (c && !e.target.closest(".chip")) { runePicked = true; loadRunes(c.dataset.runeChamp); showSide("runes"); }
-});
 
 function showSide(which) {
   document.querySelectorAll(".side-tabs [data-side]").forEach((b) => b.classList.toggle("active", b.dataset.side === which));
-  document.querySelector(".board .suggestions").hidden = which !== "sug";
+  document.querySelector("#view-draft .suggestions").hidden = which !== "sug";
   $("runes-sec").hidden = which !== "runes";
 }
 document.querySelector(".side-tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-side]"); if (b) showSide(b.dataset.side); });
@@ -584,12 +740,17 @@ document.addEventListener("click", (e) => {
 
 // ---------- data status / refresh ----------
 async function loadStatus() {
-  const st = await api("/api/status");
+  const st = await api("/api/status").catch(() => null);
+  if (!st) { setTimeout(loadStatus, 3000); return; }
+  const roles = (dataStatus?.roles_with_details || []).join();
+  dataStatus = st;
   const p = st.progress;
   const btn = $("refresh");
   if (p.running) {
-    $("status-text").textContent = `Downloading stats… ${p.done}/${p.total}`;
+    $("status-text").textContent = `Downloading stats… ${p.done}/${p.total}${p.role ? ` (${ROLE_NAMES[p.role] || p.role})` : ""}`;
     btn.disabled = true;
+    if (st.roles_with_details.join() !== roles) loadSuggestions();  // a role's matchups just arrived
+    else if (lastRes && !$("dv-banner").querySelector(".lk-preview")) renderBanner(lastRes);
     setTimeout(loadStatus, 1500);
     return;
   }
@@ -602,10 +763,7 @@ async function loadStatus() {
   }
   loadSuggestions();
 }
-$("refresh").addEventListener("click", async () => {
-  await api(`/api/refresh?role=${myRole()}`, {});
-  loadStatus();
-});
+$("refresh").addEventListener("click", startRefresh);
 
 // ---------- live client ----------
 function fromLive(d) {
@@ -1468,11 +1626,11 @@ document.querySelector(".set-nav").addEventListener("click", (e) => {
   $(b.dataset.go).scrollIntoView({ behavior: "smooth", block: "start" });
 });
 // whole colour themes (style.css: html[data-palette=...]); swatch = [background, accent, accent2]
-const PALETTES = [["hextech", "Hextech", "#060b14", "#e3b866", "#0ac8b9"], ["neon", "Neon Rift", "#0a0614", "#ff4fa3", "#31e7ff"],
+const PALETTES = [["graphite", "Graphite (Lockin)", "#0e0f11", "#ecebe5", "#3ddc84"], ["hextech", "Hextech", "#060b14", "#e3b866", "#0ac8b9"], ["neon", "Neon Rift", "#0a0614", "#ff4fa3", "#31e7ff"],
   ["ember", "Ember", "#100807", "#ff6a3d", "#ffc145"], ["venom", "Venom", "#050f0c", "#9cff57", "#2fe0c5"],
   ["frost", "Frost", "#050c16", "#4fc3ff", "#b28cff"], ["classic", "Classic", "#0c0f15", "#f2a541", "#4ea1ff"]];
 function renderTheme() {
-  const t = localStorage.theme || "dark", pal = localStorage.palette || "hextech";
+  const t = localStorage.theme || "dark", pal = localStorage.palette || "graphite";
   document.querySelectorAll("[data-theme-set]").forEach((b) => b.classList.toggle("active", b.dataset.themeSet === t));
   $("palettes").innerHTML = PALETTES.map(([id, name, bg, a, b]) => `<button class="pal${id === pal ? " active" : ""}" data-pal="${id}"
       style="--a:${a};--b:${b}"><i style="background:radial-gradient(circle at 15% 0%, ${a}55, transparent 60%), radial-gradient(circle at 100% 100%, ${b}44, transparent 60%), ${bg}"></i><span>${name}</span></button>`).join("");
@@ -1559,6 +1717,7 @@ document.querySelectorAll("nav").forEach((n) => n.addEventListener("click", (e) 
   $("view-patches").hidden = b.dataset.view !== "patches";
   $("view-builds").hidden = b.dataset.view !== "builds";
   $("view-live").hidden = b.dataset.view !== "live";
+  if (b.dataset.view === "draft" && !lastRes) loadSuggestions();
   if (b.dataset.view === "live") renderLive();
   if (b.dataset.view === "builds") renderBuilds();
   if (b.dataset.view === "patches") renderPatchPicker();
@@ -1573,6 +1732,7 @@ document.querySelectorAll("nav").forEach((n) => n.addEventListener("click", (e) 
   favRole = settings.role;
   runeSourceBar();
   renderBoard();
+  loadSuggestions();
   loadStatus();
   pollLive();
   // ?view=builds&champ=Rengar opens a page directly (used for the website screenshots)

@@ -29,7 +29,7 @@ $("pp-app").onclick = () => bridge()?.open_main("", "");
 let lastDraftKey = null, sugSeq = 0, timerEnd = null;
 
 function slot(group, role, id, me) {
-  return `<div class="pp-slot ${group}${me ? " me" : ""}${id ? " in" : ""}">
+  return `<div class="pp-slot ${group}${me ? " me" : ""}${id ? " in" : ""}" data-role="${role}">
     ${posIcon(role)}${id ? icon(id, "pp-sic") : `<span class="pp-sic pp-empty"></span>`}
     <span class="pp-sname">${id ? esc(champs[id]?.name) : me ? "You" : ""}</span></div>`;
 }
@@ -39,14 +39,21 @@ function renderDraft(d) {
   $("pp-sub").textContent = { PLANNING: "Declare intent", BAN_PICK: "Ban & pick", FINALIZATION: "Finalize" }[d.phase] || "";
   timerEnd = d.time_left ? Date.now() + d.time_left : null;
   const me = d.my_role, pick = d.my_pick;
+  const done = !!pick && d.phase === "FINALIZATION";  // picks are locked: your build matters now, not the pick list
   const art = pick && champs[pick] ? `https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${pick}_0.jpg` : "";
   $("pp-body").innerHTML = `
-    <div class="pp-hero${pick ? "" : " none"}" style="${art ? `--art:url('${art}')` : ""}">
+    <div class="pp-hero${pick ? "" : " none"}" style="${art ? `--art:url('${art}')` : ""}" ${pick ? "" : "hidden"}>
       <div class="pp-hero-txt">
         <small>${posIcon(me)} ${ROLE_NAMES[me] || "Your role"}${d.role_source === "assigned" ? "" : " · from settings"}</small>
         <b>${pick ? esc(champs[pick]?.name) : "Pick a champion"}</b>
       </div>
       ${pick ? `<button class="pp-btn" id="pp-runes">Open in Lockin →</button>` : ""}
+    </div>
+    ${done ? `<div id="pp-build" class="pp-build"><div class="pp-skel"></div></div><div id="pp-vs"></div>` : ""}
+    <div class="lk-wrap pp-picks"${done ? " hidden" : ""}>
+      <div id="pp-insp">${Picks.skeleton(0)}</div>
+      <div class="pp-lhead"><span>All picks · favourites first</span><small>click = select in client</small></div>
+      <div id="pp-sug" class="lk-list pp-list">${Array.from({ length: 5 }, () => '<div class="lk-skel"></div>').join("")}</div>
     </div>
     <div class="pp-teams">
       <div class="pp-col"><h4 class="ally">Your team</h4>${ROLES.map((r) => slot("ally", r, r === me ? pick : d.allies[r], r === me)).join("")}</div>
@@ -54,10 +61,8 @@ function renderDraft(d) {
     </div>
     ${d.bans.length ? `<div class="pp-bans">${d.bans.map((b) => icon(b, "pp-ban")).join("")}</div>` : ""}
     <div id="pp-counter"></div>
-    <h3 class="pp-h">All picks <span>for ${ROLE_NAMES[me] || "you"}, best first</span></h3>
-    <div id="pp-sug" class="pp-sug"><div class="pp-skel"></div><div class="pp-skel"></div><div class="pp-skel"></div><div class="pp-skel"></div></div>
-    ${pick ? `<div id="pp-build" class="pp-build"><div class="pp-skel"></div></div><div id="pp-vs"></div>` : ""}
-    <p class="pp-fine">Lockin suggests, you decide. Hover a pick for the numbers.</p>`;
+    ${pick && !done ? `<div id="pp-build" class="pp-build"><div class="pp-skel"></div></div><div id="pp-vs"></div>` : ""}
+    <p class="pp-fine">Lockin suggests, you decide.</p>`;
   if ($("pp-runes")) $("pp-runes").onclick = () => bridge()?.open_main("builds", pick);
   loadSuggestions(d);
   loadCounter(d);
@@ -136,43 +141,71 @@ async function loadVs(pick, enemies) {
 `;
 }
 
+let lastSug = null;
 async function loadSuggestions(d) {
   const seq = ++sugSeq;
   let res;
   try {
     res = await api("/suggest", { my_role: d.my_role, allies: d.allies, enemies: d.enemies, bans: d.bans, every: true });
-  } catch { if (seq === sugSeq) $("pp-sug").innerHTML = '<p class="pp-fine">Couldn\'t load suggestions.</p>'; return; }
+  } catch {
+    if (seq === sugSeq) { $("pp-insp").innerHTML = Picks.state("Couldn't load suggestions", "Lockin's engine didn't answer. It retries on the next change."); $("pp-sug").innerHTML = ""; }
+    return;
+  }
   if (seq !== sugSeq) return;
-  const mine = new Set([...res.favourites, ...res.pool].map((c) => c.id));
-  const byScore = (a, b) => (b.score ?? -1) - (a.score ?? -1);
-  const favs = new Set(res.favourites.map((c) => c.id)), seen = new Set();
-  // your favourites on top, then everything else, each best score first
-  const all = [...res.favourites.slice().sort(byScore), ...[...res.pool, ...res.meta].sort(byScore)]
-    .filter((c) => !seen.has(c.id) && seen.add(c.id));
-  const PART = { meta: "Meta", matchup: "Lane", synergy: "Team", team_fit: "Comp", personal: "You" };
-  $("pp-sug").innerHTML = all.map((c, i) => {
-    const tone = c.score == null ? "none" : c.score >= 60 ? "good" : c.score >= 45 ? "ok" : "bad";
-    const nums = Object.entries(c.parts).filter(([, p]) => p.score != null).map(([k, p]) => `${PART[k]} ${Math.round(p.score)}: ${p.note}`);
-    return `<div class="pp-card" data-champ="${c.id}" style="animation-delay:${i * 30}ms" title="${esc([...c.reasons, "", ...nums, "", "Click: select it in the client with its runes and spells (you lock in)"].join("\n"))}">
-      <i class="pp-rank">${i + 1}</i>${icon(c.id, "pp-cic")}
-      <div class="pp-cbody"><div class="pp-ctitle"><b>${esc(c.name)}</b>${favs.has(c.id) ? '<span class="pp-mine">★ Favourite</span>' : mine.has(c.id) ? '<span class="pp-mine">You play it</span>' : ""}</div>
-        <small>${esc(c.reasons[0] || "")}</small></div>
-      <span class="pp-score ${tone}">${c.score ?? "–"}</span>
-    </div>`;
-  }).join("") || '<p class="pp-fine">No stats yet. Open Lockin and press Refresh data.</p>';
-  $("pp-sug").querySelectorAll("[data-champ]").forEach((el) => (el.onclick = () => selectChamp(el, d.my_role)));
+  const base = lastSug && lastSug.role === res.role ? lastSug : null;
+  lastSug = res;
+  const favIds = res.favourites.map((c) => c.id);
+  const { list, best } = Picks.order(res, favIds);
+  if (!list.length) {
+    $("pp-insp").innerHTML = Picks.state("No stats yet", "Open Lockin once: it downloads this patch's stats by itself (about a minute).");
+    $("pp-sug").innerHTML = "";
+    return;
+  }
+  const deltas = new Map();
+  if (base) {
+    const old = new Map([...base.favourites, ...base.pool, ...base.meta].map((c) => [c.id, c.score]));
+    for (const c of list) { const o = old.get(c.id); if (o != null && c.score != null && c.score !== o) deltas.set(c.id, c.score - o); }
+  }
+  const ctx = { icon, fav: new Set(favIds), mine: new Set(res.pool.map((c) => c.id)), deltas, canBan: false,
+                clickHint: "Click: select it in the client with its runes and spells (you lock in)", laners: `${(ROLE_NAMES[res.role] || "").toLowerCase()} picks` };
+  const showInsp = (c, kicker) => ($("pp-insp").innerHTML = Picks.inspector(c, { ...ctx, kicker }));
+  showInsp(best, `Best pick for ${ROLE_NAMES[res.role] || "you"}`);
+  Picks.flip($("pp-sug"), list.map((c, i) => Picks.row(c, i, ctx)).join(""));
+  $("pp-sug").classList.add("fade-deltas");
+  const byId = new Map(list.map((c) => [c.id, c]));
+  $("pp-sug").querySelectorAll("[data-champ]").forEach((el) => {
+    el.onclick = () => selectChamp(el, d.my_role);
+    el.onmouseenter = () => { showInsp(byId.get(el.dataset.champ), "Preview"); previewInDraft(byId.get(el.dataset.champ), d); };
+  });
+  $("pp-sug").onmouseleave = () => { showInsp(best, `Best pick for ${ROLE_NAMES[res.role] || "you"}`); previewInDraft(null, d); };
+}
+
+// hovering a pick previews it in the draft: ghost in your slot, duo win rates on your allies, likely counters on the enemy laner
+function previewInDraft(c, d) {
+  document.querySelectorAll(".pp-pv").forEach((x) => x.remove());
+  document.querySelectorAll(".pp-slot.ghost").forEach((x) => x.classList.remove("ghost"));
+  if (!c) { const me = document.querySelector(".pp-slot.me"); if (me && !d.my_pick) me.outerHTML = slot("ally", d.my_role, null, true); return; }
+  const me = document.querySelector(".pp-slot.me");
+  if (me && !d.my_pick) { me.outerHTML = slot("ally", d.my_role, c.id, true); document.querySelector(".pp-slot.me")?.classList.add("ghost"); }
+  for (const [role, p] of Object.entries(c.preview.synergy || {})) {
+    const el = document.querySelector(`.pp-slot.ally[data-role="${role}"]`);
+    if (el) el.insertAdjacentHTML("beforeend", `<em class="pp-pv ${p[1] / p[0] >= 0.5 ? "up" : "down"}" title="${esc(c.name)} together: ${(100 * p[1] / p[0]).toFixed(1)}% in ${p[0].toLocaleString()} games">${(100 * p[1] / p[0]).toFixed(1)}%</em>`);
+  }
+  const lane = document.querySelector(`.pp-slot.enemy[data-role="${d.my_role}"]`);
+  if (lane && !d.enemies[d.my_role] && c.radar?.threats?.length)
+    lane.insertAdjacentHTML("beforeend", `<span class="pp-pv pp-pvt" title="Most likely to counter ${esc(c.name)}">${c.radar.threats.map((t) => icon(t.id, "pp-pvic")).join("")}</span>`);
 }
 
 // click a pick: hover it in your pick slot + set its runes and spells. You still press Lock In.
 async function selectChamp(el, role) {
-  if (el.classList.contains("busy")) return;
-  el.classList.add("busy");
+  if (el.classList.contains("lk-busy")) return;
+  el.classList.add("lk-busy");
   const small = el.querySelector("small"), was = small.textContent;
   small.textContent = "Selecting…";
   const r = await api("/select-champ", { champ: el.dataset.champ, role: role || "mid" }).catch((e) => ({ ok: false, error: e.message }));
   const bad = (x) => x && !x.ok;
   small.textContent = !r.ok ? `✕ ${r.error}` : r.note ? `✓ Selected · ${r.note}` : bad(r.runes) || bad(r.spells) ? `✓ Selected · ${(r.runes?.error || r.spells?.error)}` : "✓ Selected with runes & spells — lock in when ready";
-  el.classList.toggle("ok", !!r.ok); el.classList.remove("busy");
+  el.classList.toggle("lk-done", !!r.ok); el.classList.remove("lk-busy");
   setTimeout(() => { if (small.isConnected) small.textContent = was; }, 6000);
 }
 

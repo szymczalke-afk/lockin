@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lockin</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="picks.css">
   <link rel="stylesheet" href="popup.css">
   <script>
-    document.documentElement.dataset.palette = localStorage.palette || "hextech";
-    addEventListener("storage", (e) => e.key === "palette" && (document.documentElement.dataset.palette = e.newValue || "hextech"));
+    if (!localStorage.lk2) { if (!localStorage.palette || localStorage.palette === "hextech") localStorage.palette = "graphite"; localStorage.lk2 = "1"; }
+    document.documentElement.dataset.palette = localStorage.palette || "graphite";
+    addEventListener("storage", (e) => e.key === "palette" && (document.documentElement.dataset.palette = e.newValue || "graphite"));
   </script>
 </head>
 <body class="pp">
@@ -23,6 +25,7 @@
     <button id="pp-close" class="pp-ctl" title="Hide">✕</button>
   </header>
   <div id="pp-body" class="pp-body"></div>
+  <script src="picks.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

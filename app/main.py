@@ -22,6 +22,16 @@ from app.sources.opgg import OpggSource
 
 app = FastAPI(title="Lockin")
 app.add_middleware(auth.AuthMiddleware)
+
+
+@app.middleware("http")
+async def _revalidate(request, call_next):
+    """The window must never run an old app.js against a new page after an update: always revalidate
+    (cheap: the static files answer 304 when unchanged)."""
+    res = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        res.headers["Cache-Control"] = "no-cache"
+    return res
 lcu = Lcu()
 account = Account(lcu, season_source=OpggSource())
 history = MatchHistory(lcu)
@@ -591,7 +601,10 @@ def patches(champ_id: str):
 
 def stats_stale(max_age_h: float = 24) -> bool:
     from datetime import datetime, timezone
-    at = stats_store.load().get("fetched_at")
+    st = stats_store.load()
+    if set(st.get("details", {})) < set(config.ROLES):  # some role has no matchup data yet
+        return True
+    at = st.get("fetched_at")
     try:
         return (datetime.now(timezone.utc) - datetime.fromisoformat(at)).total_seconds() > max_age_h * 3600
     except (TypeError, ValueError):
@@ -608,7 +621,7 @@ def _seed_players():
             pass
         if stats_stale():  # fresh install or old data: pick suggestions need the stats
             st = load_settings()
-            stats_store.start_refresh(st["role"], st["favourites"].get(st["role"], []))
+            stats_store.start_refresh(st["role"], st["favourites"])
     import threading
     threading.Thread(target=run, daemon=True).start()
 
@@ -640,7 +653,7 @@ def refresh(role: str | None = None):
     """Download stats. `role` = the role to fetch matchups for (live mode may differ from settings)."""
     s = load_settings()
     role = role if role in config.ROLES else s["role"]
-    started = stats_store.start_refresh(role, s["favourites"].get(role, []))
+    started = stats_store.start_refresh(role, s["favourites"])
     return {"started": started}
 
 

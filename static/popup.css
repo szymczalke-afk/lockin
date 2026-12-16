@@ -292,3 +292,53 @@ body.ingame .pp-fine { font-size: 10px; margin: 6px 0 0; }
 .lr-met span { display: flex; flex-direction: column; }
 .lr-mic { width: 28px; height: 28px; border-radius: 7px; }
 body.draft .pp-sug { max-height: 300px; overflow-y: auto; align-content: start; padding-right: 2px; }
+
+/* ---- Graphite (Lockin's own look) for the pop-ups: flat, quiet, colour only for meaning ---- */
+html[data-palette=graphite] body.pp { background: var(--lk-bg) !important; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+html[data-palette=graphite] .pp-head { background: var(--lk-panel); border-bottom-color: var(--lk-line); backdrop-filter: none; }
+html[data-palette=graphite] .pp-logo { background: var(--lk-ink); color: var(--lk-bg); box-shadow: none; }
+html[data-palette=graphite] .pp-head b { font-family: var(--lk-num); letter-spacing: .04em; }
+html[data-palette=graphite] .pp-timer { font-family: var(--lk-num); background: var(--lk-raise); }
+html[data-palette=graphite] .pp-timer.low { color: var(--lk-bad); border-color: color-mix(in srgb, var(--lk-bad) 45%, transparent); }
+html[data-palette=graphite] .pp-btn { background: var(--lk-ink); color: var(--lk-bg); box-shadow: none; border-radius: 7px; padding: 6px 10px; font-size: 12px; }
+html[data-palette=graphite] .pp-hero { min-height: 0; padding: 10px 12px; border-radius: 10px; border-color: var(--lk-line); box-shadow: none; align-items: center;
+  background: linear-gradient(90deg, var(--lk-panel) 35%, color-mix(in srgb, var(--lk-panel) 70%, transparent) 65%, transparent), var(--art, var(--lk-panel)) center 20% / cover; animation: none; }
+html[data-palette=graphite] .pp-hero.none { background: var(--lk-panel); }
+html[data-palette=graphite] .pp-hero b { font: 600 18px/1.1 var(--lk-num); text-shadow: none; }
+html[data-palette=graphite] .pp-hero small { color: var(--lk-mute); font-size: 10.5px; }
+html[data-palette=graphite] .pp-col h4 { font-family: var(--lk-num); letter-spacing: .14em; }
+html[data-palette=graphite] .pp-col h4.ally { color: #8fb0c4; } html[data-palette=graphite] .pp-col h4.enemy { color: #c99290; }
+html[data-palette=graphite] .pp-slot { background: var(--lk-panel); border-color: var(--lk-line); box-shadow: none; min-height: 38px; padding: 3px 6px; margin-bottom: 4px; border-radius: 8px; }
+html[data-palette=graphite] .pp-slot.in.ally, html[data-palette=graphite] .pp-slot.in.enemy { background: var(--lk-raise); }
+html[data-palette=graphite] .pp-slot.me { border-color: var(--lk-ink); box-shadow: none; }
+html[data-palette=graphite] .pp-slot.me .pp-sname { color: var(--lk-ink); }
+html[data-palette=graphite] .pp-sic { width: 28px; height: 28px; border-radius: 6px; }
+html[data-palette=graphite] .pp-bans { background: none; padding: 4px 0 0; }
+html[data-palette=graphite] .pp-warn { background: var(--lk-raise); border-color: color-mix(in srgb, var(--lk-risk) 45%, transparent); }
+html[data-palette=graphite] .pp-warn.bad { border-color: color-mix(in srgb, var(--lk-bad) 50%, transparent); }
+html[data-palette=graphite] .pp-alts span { color: var(--lk-good); }
+html[data-palette=graphite] .pp-h { font-family: var(--lk-num); }
+
+/* pick list + Counter Radar in the pop-up */
+.pp-picks { margin-top: 10px; }
+.pp-picks .lk-insp { cursor: default; }
+.pp-lhead { display: flex; align-items: baseline; justify-content: space-between; margin: 10px 2px 5px; }
+.pp-lhead span { font: 600 10.5px/1 var(--lk-num); letter-spacing: .14em; text-transform: uppercase; color: var(--lk-dim); }
+.pp-lhead small { font-size: 10.5px; color: var(--lk-dim); }
+.pp-list { max-height: 268px; overflow-y: auto; padding-right: 2px; }
+.pp-list::-webkit-scrollbar { width: 5px; } .pp-list::-webkit-scrollbar-thumb { background: var(--lk-line2); border-radius: 3px; }
+.pp-slot { position: relative; }
+.pp-slot.ghost .pp-sic { opacity: .5; } .pp-slot.ghost .pp-sname { color: var(--lk-mute) !important; font-style: italic; }
+.pp-pv { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font: 600 10.5px/1 var(--lk-num); font-style: normal; padding: 2px 4px; border-radius: 4px;
+  background: var(--lk-bg); animation: lk-in .15s var(--lk-ease); }
+.pp-pv.up { color: var(--lk-good); } .pp-pv.down { color: var(--lk-bad); }
+.pp-pvt { display: flex; gap: 2px; padding: 0; background: none; }
+.pp-pvic { width: 18px; height: 18px; border-radius: 4px; outline: 1px solid var(--lk-risk); }
+.fade-deltas .lk-delta { animation: lk-in .2s var(--lk-ease), lk-fade .5s ease 2.6s forwards; }
+@keyframes lk-fade { to { opacity: 0; } }
+.pp-hero[hidden] { display: none !important; } .pp-hero[hidden] + .pp-picks { margin-top: 0; }
+html[data-palette=graphite] .pp-pos { filter: grayscale(1) brightness(1.5); opacity: .7; }
+html[data-palette=graphite] body.draft .pp-rtabs button { background: var(--lk-panel); border-color: var(--lk-line); box-shadow: none; color: var(--lk-ink); }
+html[data-palette=graphite] body.draft .pp-rtabs button.on { background: var(--lk-raise); border-color: var(--lk-ink); box-shadow: none; }
+html[data-palette=graphite] body.draft .pp-rtabs small { color: var(--lk-mute); }
+html[data-palette=graphite] .pp-runes, html[data-palette=graphite] .pp-irow { background: var(--lk-panel); border-color: var(--lk-line); }

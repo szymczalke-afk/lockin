@@ -144,3 +144,38 @@ def test_decode_compact_format():
     text = 'class Root: data\nclass Row: name,play,ok,delta\n\nRoot([Row("Cho\'Gath",10,true,-1),Row("A",2,false,null)])'
     assert decode(text) == {"data": [{"name": "Cho'Gath", "play": 10, "ok": True, "delta": -1},
                                      {"name": "A", "play": 2, "ok": False, "delta": None}]}
+
+
+# ---------- Counter Radar ----------
+
+def test_radar_worst_case_is_a_real_counter_pick():
+    res = run(Draft("jungle"))
+    for s in res["favourites"] + res["meta"]:
+        r = s["radar"]
+        assert r["state"] in ("ok", "nodata")
+        if r["state"] != "ok":
+            continue
+        assert r["worst"] <= r["now"] and r["label"] in ("safe", "risky") and r["tested"] >= CFG["radar"]["min_tested"]
+        assert len(r["threats"]) <= 3 and [t["score"] for t in r["threats"]] == sorted(t["score"] for t in r["threats"])
+        # the worst case is exactly the rating with that threat placed in the enemy jungle
+        if r["threats"]:
+            t = r["threats"][0]
+            again = rating.rate(s["id"], Draft("jungle", enemies={"jungle": t["id"]}), STATS, CFG, TAGS, CHAMPS)
+            assert again["score"] == r["worst"] == t["score"]
+            assert STATS["details"]["jungle"][s["id"]]["matchups"][t["id"]] == [t["play"], t["win"]]
+
+
+def test_radar_ignores_banned_and_picked_champions():
+    some = next(s for s in run(Draft("jungle"))["meta"] if s["radar"]["state"] == "ok" and s["radar"]["threats"])
+    top = some["radar"]["threats"][0]["id"]
+    again = next(s for s in run(Draft("jungle", bans=[top]))["meta"] + run(Draft("jungle", bans=[top]))["favourites"]
+                 if s["id"] == some["id"])
+    assert top not in [t["id"] for t in again["radar"]["threats"]]
+    assert again["radar"]["pool"] == some["radar"]["pool"] - 1
+
+
+def test_radar_lane_known_and_missing_data():
+    res = run(Draft("jungle", enemies={"jungle": "LeeSin"}))
+    assert all(s["radar"]["state"] == "set" for s in res["meta"])
+    no_details = copy.deepcopy(STATS) | {"details": {}}
+    assert all(s["radar"]["state"] == "nodata" for s in run(Draft("jungle"), stats=no_details)["meta"])

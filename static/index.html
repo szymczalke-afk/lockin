@@ -5,9 +5,11 @@
   <title>Lockin</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="picks.css">
   <script>/* theme before first paint, so it doesn't flash */
     document.documentElement.dataset.theme = localStorage.theme || "dark";
-    document.documentElement.dataset.palette = localStorage.palette || "hextech";</script>
+    if (!localStorage.lk2) { if (!localStorage.palette || localStorage.palette === "hextech") localStorage.palette = "graphite"; localStorage.lk2 = "1"; }
+    document.documentElement.dataset.palette = localStorage.palette || "graphite";</script>
 </head>
 <body>
   <div id="upd-bar" class="upd-bar" hidden></div>
@@ -38,66 +40,58 @@
     </form>
   </div>
 
-  <main id="view-draft" hidden>
-    <section class="bans">
-      <h3>Bans</h3>
-      <div id="ban-slots" class="ban-row"></div>
-      <div class="tools">
+  <main id="view-draft" class="dv" hidden>
+    <div class="dv-top">
+      <div class="dv-roles" id="dv-roles" role="radiogroup" aria-label="Your role"></div>
+      <span id="sug-live" class="dv-status"></span>
+      <div class="dv-tools">
         <button id="live-toggle" title="Follow champ select in the League client">Live: on</button>
-        <button id="undo">Undo</button>
-        <button id="reset">Reset</button>
+        <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+        <button id="reset" title="Clear the whole draft">Reset</button>
       </div>
-    </section>
-
-    <div class="board">
-      <section class="team ally">
-        <h3>Your team</h3>
-        <div id="ally-slots"></div>
-      </section>
-
-      <section class="picker">
-        <div class="picker-head">
-          <input id="search" type="search" placeholder="Search champion…" autocomplete="off">
-          <span id="target-label" class="target-label"></span>
+    </div>
+    <div class="dv-grid">
+      <section class="dv-board" aria-label="Draft">
+        <div class="dv-bans"><span class="dv-h">Bans</span><div id="ban-slots" class="ban-row"></div></div>
+        <div class="dv-teams">
+          <div class="dv-team ally"><span class="dv-h">Your team</span><div id="ally-slots"></div></div>
+          <div class="dv-team enemy"><span class="dv-h">Enemy team</span><div id="enemy-slots"></div></div>
         </div>
-        <div id="grid" class="grid"></div>
+        <div id="dv-comp" class="dv-comp"></div>
+        <p id="target-label" class="dv-target"></p>
       </section>
 
-      <section class="team enemy">
-        <h3>Enemy team</h3>
-        <div id="enemy-slots"></div>
-      </section>
-
-      <div class="side">
-        <div id="counter-warn" hidden></div>
-        <div class="side-tabs"><button data-side="sug" class="active">Suggestions</button><button data-side="runes">Runes &amp; spells <small id="runes-tab-champ"></small></button></div>
-      <section class="suggestions">
-        <div class="sug-head"><h3>Suggestions <small id="role-label"></small></h3><span id="sug-live" class="fineprint"></span></div>
-        <div id="data-warning" class="warning" hidden></div>
-        <div class="sug-boxes">
-          <div class="sug-box mine"><h4>Your picks <small>(favourites + champions you play)</small></h4><div id="mine-list"></div></div>
-          <div class="sug-box meta"><h4>Meta picks for this draft <small>(OP.GG, rated against current picks)</small></h4><div id="meta-list"></div></div>
+      <section class="dv-picks lk-wrap" aria-label="Pick suggestions">
+        <div class="side-tabs"><button data-side="sug" class="active">Picks <small id="role-label"></small></button><button data-side="runes">Runes &amp; spells <small id="runes-tab-champ"></small></button></div>
+        <div class="suggestions">
+          <div id="dv-banner"></div>
+          <div id="dv-insp"></div>
+          <div id="dv-list" class="lk-list"></div>
+          <details class="explain"><summary>How Lockin rates picks</summary>
+            <p>Every champion gets a <b>rating from 0 to 100</b>: 50 is average, <b class="t-good">60+</b> is a good pick for this draft, <b class="t-bad">under 45</b> is a bad one. It mixes, from real OP.GG and client data only:</p>
+            <ul>
+              <li><b>Meta</b>: win rate in your role this patch, pulled toward 50% when few games exist.</li>
+              <li><b>Lane</b>: win rate against your lane opponent, once they're known.</li>
+              <li><b>Duo</b>: win rate together with your team's picks.</li>
+              <li><b>Comp</b>: what your team is missing (AD/AP mix, frontline, engage, crowd control).</li>
+              <li><b>You</b>: your own results on the champion.</li>
+            </ul>
+            <p><b>Counter Radar</b> re-rates every pick against each champion the enemy can still realistically put in your lane (played there this patch, 50+ games in that matchup). The bar runs from the <b>worst case</b> to the rating <b>now</b>. <b class="t-good">Safe</b>: no likely counter-pick drops it below 45. <b class="t-risk">Risky</b>: one does; those champions are listed as bans that protect the pick.</p>
+            <p>Parts without data are left out and the rest count more. Nothing is estimated: no data shows as “–” or “No data”.</p>
+          </details>
+          <p class="fineprint">Options only, you decide. Hover a pick to preview it in the draft; click it for runes &amp; spells.</p>
         </div>
-        <details class="explain"><summary>What do the numbers mean?</summary>
-          <p>Every champion gets a <b>score from 0 to 100</b>. 50 = average. Above 60 = good pick for this draft, below 45 = risky. It's a weighted mix of the parts below (weights in <code>config/weights.json</code>):</p>
-          <ul>
-            <li><b>Meta</b>: how strong the champion is this patch in your role (OP.GG win rate, corrected for how often it's played). "Meta 53" = slightly above average.</li>
-            <li><b>Matchup</b>: its win rate against the enemy in your lane. Shows "–" until your lane opponent is known.</li>
-            <li><b>Synergy</b>: win rate together with the champions your team already picked.</li>
-            <li><b>Team fit</b>: does your team need it? (AD/AP mix, frontline, engage, crowd control).</li>
-            <li><b>You</b>: your own results on it (OP.GG season, recent games) plus a bonus for games played.</li>
-          </ul>
-          <p>A part without data ("no data" / "–") is left out and the others count more. Hover a chip for its exact numbers. Lockin only uses public stats; it's not iTero's model (iTero doesn't publish how theirs works).</p>
-        </details>
-        <p class="fineprint">Options only, you decide. Scores update every time a champion is picked or banned.</p>
-      </section>
-
       <section class="runes-sec" id="runes-sec" hidden>
         <div class="sug-head"><h3>Runes &amp; spells <small id="runes-for"></small></h3>
           <div id="rune-src" class="rune-src"></div></div>
         <div id="runes-body"><p class="fineprint">Pick or click a champion.</p></div>
       </section>
-      </div>
+      </section>
+
+      <section class="dv-picker" aria-label="Add picks and bans">
+        <div class="picker-head"><input id="search" type="search" placeholder="Search champion…  (Enter places the first)" autocomplete="off"></div>
+        <div id="grid" class="grid"></div>
+      </section>
     </div>
   </main>
 
@@ -212,6 +206,7 @@
     </div>
   </main>
 
+  <script src="picks.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

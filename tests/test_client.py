@@ -425,5 +425,55 @@ def test_stats_stale(monkeypatch):
     from app import main, stats_store
     for at, stale in ((None, True), ("bad", True), (datetime.now(timezone.utc).isoformat(), False),
                       ((datetime.now(timezone.utc) - timedelta(days=2)).isoformat(), True)):
-        monkeypatch.setattr(stats_store, "_stats", {"fetched_at": at} if at else {})
+        full = {r: {} for r in ("top", "jungle", "mid", "adc", "support")}
+        monkeypatch.setattr(stats_store, "_stats", {"fetched_at": at, "details": full} if at else {})
         assert main.stats_stale() is stale
+
+    monkeypatch.setattr(stats_store, "_stats", {"fetched_at": datetime.now(timezone.utc).isoformat(), "details": {"jungle": {}}})
+    assert main.stats_stale() is True  # a role without matchup data
+
+
+def test_refresh_downloads_every_role_own_role_first(tmp_path, monkeypatch):
+    from app import stats_store
+    from app.sources import ddragon
+    champs = {c: {"name": c} for c in ("Ahri", "Zed", "Lux", "Vi")}
+    monkeypatch.setattr(ddragon, "load", lambda refresh=False: {"champions": champs, "version": "1"})
+    monkeypatch.setattr(stats_store, "CACHE", tmp_path / "stats.json")
+    monkeypatch.setattr(stats_store, "_stats", None)
+    row = {"play": 9000, "win": 4600, "role_rate": 0.9, "pick_rate": 0.05}
+    calls = []
+
+    class Fake:
+        name = "fake"
+        def fetch_meta(self):
+            return {r: {"Ahri": row, "Zed": row} for r in ("top", "jungle", "mid", "adc", "support")}
+        def fetch_details(self, name, role):
+            calls.append(role)
+            if name == "Zed" and role == "top":
+                raise RuntimeError("one call failed")  # skipped, not fatal
+            return {"patch": "16.24", "matchups": {"Zed" if name == "Ahri" else "Ahri": [100, 55]}, "synergy": {}}
+
+    stats_store.refresh("mid", {"mid": ["Lux"]}, source=Fake())
+    st = stats_store.load()
+    assert calls[0] == "mid" and set(st["details"]) == {"top", "jungle", "mid", "adc", "support"}
+    assert set(st["details"]["mid"]) == {"Lux", "Ahri", "Zed"} and "Zed" not in st["details"]["top"]
+    assert st["details"]["mid"]["Ahri"]["matchups"] == {"Zed": [100, 55]} and stats_store.progress["error"] is None
+
+
+def test_weights_merge_keeps_edits_and_adds_new_keys():
+    from app.config import _merge
+    shipped = {"weights": {"meta": 0.3, "matchup": 0.2}, "radar": {"min_tested": 5}, "x": 1}
+    mine = {"weights": {"meta": 0.5, "matchup": 0.2}, "x": 2}
+    assert _merge(shipped, mine) == {"weights": {"meta": 0.5, "matchup": 0.2}, "radar": {"min_tested": 5}, "x": 2}
+
+
+def test_installed_copy_with_old_weights_gets_radar_defaults(tmp_path, monkeypatch):
+    import json
+    from app import config
+    old = json.loads((config.DEFAULT_CONFIG_DIR / "weights.json").read_text(encoding="utf-8"))
+    old.pop("radar")
+    old["weights"]["meta"] = 0.5  # a user edit
+    (tmp_path / "weights.json").write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    w = config.weights()
+    assert w["radar"]["safe_floor"] == 45 and w["weights"]["meta"] == 0.5

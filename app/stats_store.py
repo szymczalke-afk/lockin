@@ -19,7 +19,7 @@ CACHE = config.CACHE_DIR / "stats.json"
 
 _lock = threading.Lock()
 _stats: dict | None = None
-progress = {"running": False, "done": 0, "total": 0, "error": None}
+progress = {"running": False, "done": 0, "total": 0, "error": None, "role": None}
 
 
 def load() -> dict:
@@ -46,11 +46,20 @@ def detail_candidates(meta_role: dict, favourites: list, meta_cfg: dict) -> list
     return list(dict.fromkeys(favourites + pool))
 
 
-def refresh(role: str, favourites: list, source=None) -> None:
-    """Fetch meta for all roles + matchups/synergy for `role`. Runs in a thread."""
+def _save(new: dict) -> None:
     global _stats
+    with _lock:
+        CACHE.write_text(json.dumps(new), encoding="utf-8")
+        _stats = new
+
+
+def refresh(role: str, favourites, source=None) -> None:
+    """Fetch meta for all roles, then matchups/synergy for every role, `role` first.
+    Saved after each role, so the first one is usable while the rest download. Runs in a thread.
+    favourites: {role: [ids]} (or a list = favourites for `role`)."""
     source = source or OpggSource()
-    progress.update(running=True, done=0, total=1, error=None)
+    favs = favourites if isinstance(favourites, dict) else {role: list(favourites or [])}
+    progress.update(running=True, done=0, total=1, error=None, role=None)
     try:
         dd = ddragon.load(refresh=True)
         champs = dd["champions"]
@@ -59,48 +68,52 @@ def refresh(role: str, favourites: list, source=None) -> None:
         progress["done"] = 1
 
         meta_cfg = config.weights()["meta"]
-        cands = [c for c in detail_candidates(meta[role], favourites, meta_cfg) if c in champs]
-        progress["total"] = 1 + len(cands)
-        details, patch = {}, None
+        order = [role] + [r for r in config.ROLES if r != role and r in meta]
+        cands = {r: [c for c in detail_candidates(meta.get(r, {}), favs.get(r, []), meta_cfg) if c in champs]
+                 for r in order}
+        progress["total"] = 1 + sum(len(v) for v in cands.values())
 
-        def one(cid):
+        def one(cid, r):
             try:
-                d = source.fetch_details(champs[cid]["name"], role)
-            except LookupError:  # OP.GG has no data for this champion in this role
+                d = source.fetch_details(champs[cid]["name"], r)
+            except Exception:  # no data for this champion in this role, or one failed call: skip it
                 d = None
             progress["done"] += 1
             return cid, d
 
-        with ThreadPoolExecutor(max_workers=4) as pool:  # be gentle with OP.GG
-            for cid, d in pool.map(one, cands):
-                if d is None:
-                    continue
-                patch = patch or d["patch"]
-                details[cid] = {
-                    "matchups": _remap(d["matchups"], ids),
-                    "synergy": {r: _remap(rows, ids) for r, rows in d["synergy"].items()},
-                }
-
         old = load()
-        new = {
-            "source": source.name,
-            "patch": patch or old.get("patch"),
-            "ddragon_version": dd["version"],
-            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "meta": meta,
-            # keep other roles' details only if they are from the same patch
-            "details": (old.get("details", {}) if old.get("patch") == patch else {}) | {role: details},
-        }
-        with _lock:
-            CACHE.write_text(json.dumps(new), encoding="utf-8")
-            _stats = new
+        details, patch = {}, None
+        for r in order:
+            progress["role"] = r
+            got = {}
+            with ThreadPoolExecutor(max_workers=4) as pool:  # be gentle with OP.GG
+                for cid, d in pool.map(lambda c: one(c, r), cands[r]):
+                    if d is None:
+                        continue
+                    patch = patch or d["patch"]
+                    got[cid] = {
+                        "matchups": _remap(d["matchups"], ids),
+                        "synergy": {ar: _remap(rows, ids) for ar, rows in d["synergy"].items()},
+                    }
+            details[r] = got
+            # roles not downloaded yet keep their old data if it's from the same patch
+            kept = old.get("details", {}) if old.get("patch") == (patch or old.get("patch")) else {}
+            _save({
+                "source": source.name,
+                "patch": patch or old.get("patch"),
+                "ddragon_version": dd["version"],
+                "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "meta": meta,
+                "details": kept | details,
+            })
     except Exception as e:  # shown in the UI
         progress["error"] = f"{type(e).__name__}: {e}"
     finally:
         progress["running"] = False
+        progress["role"] = None
 
 
-def start_refresh(role: str, favourites: list) -> bool:
+def start_refresh(role: str, favourites) -> bool:
     if progress["running"]:
         return False
     progress.update(running=True, done=0, total=1, error=None)  # set before the thread starts, so the UI sees it
