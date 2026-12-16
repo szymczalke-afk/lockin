@@ -477,3 +477,16 @@ def test_installed_copy_with_old_weights_gets_radar_defaults(tmp_path, monkeypat
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
     w = config.weights()
     assert w["radar"]["safe_floor"] == 45 and w["weights"]["meta"] == 0.5
+
+
+def test_league_process_lookup_never_opens_a_console_window(monkeypatch):
+    import subprocess
+    from app.client import lcu
+    seen = {}
+
+    def fake_run(*a, **kw):
+        seen.update(kw)
+        return subprocess.CompletedProcess(a, 0, stdout="", stderr="")
+    monkeypatch.setattr(lcu.subprocess, "run", fake_run)
+    lcu._lockfile_from_process()
+    assert seen["creationflags"] & 0x08000000  # CREATE_NO_WINDOW

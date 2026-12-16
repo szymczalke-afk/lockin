@@ -21,7 +21,8 @@ def _lockfile_from_process() -> Path | None:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
              "(Get-CimInstance Win32_Process -Filter \"Name='LeagueClientUx.exe'\").ExecutablePath"],
-            capture_output=True, text=True, timeout=10).stdout.strip()
+            capture_output=True, text=True, timeout=10,
+            creationflags=0x08000000).stdout.strip()  # CREATE_NO_WINDOW: no console flashing every few seconds
     except (OSError, subprocess.TimeoutExpired):
         return None
     return Path(out).parent / "lockfile" if out else None

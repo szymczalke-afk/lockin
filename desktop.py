@@ -1,5 +1,5 @@
 """Lockin as a Windows program: the local server runs in the background, the app opens
-in its own window (WebView2), and an icon in the tray keeps it running when you close it.
+in its own window (WebView2). X closes it completely; with "Start with Windows" it waits in the tray.
 
 Run from source:  .venv\\Scripts\\python desktop.py      Build the .exe:  build_exe.bat
 """
@@ -121,26 +121,24 @@ def show(*_):
 
 
 def quit_app(*_):
+    """Close every window and end the process: nothing may keep running in the background."""
+    if state["quitting"]:
+        return
     state["quitting"] = True
+    threading.Timer(3, lambda: os._exit(0)).start()  # hidden pop-ups or a stuck thread must never keep Lockin alive
     if state["tray"]:
         state["tray"].stop()
-    if state["window"]:
-        state["window"].destroy()
+    for w in [*popups.values(), state["window"]]:
+        try:
+            w and w.destroy()
+        except Exception:
+            pass
 
 
 def on_closing():
-    """The X button hides Lockin to the tray; Quit in the tray menu really closes it."""
-    if state["quitting"]:
-        return True
-    state["window"].hide()
-    state["visible"] = False
-    if not state.get("told"):
-        state["told"] = True
-        try:
-            state["tray"].notify("Lockin is still running in the tray. Right-click the icon to quit.", APP)
-        except Exception:
-            pass
-    return False
+    """The X button closes Lockin completely."""
+    threading.Thread(target=quit_app, daemon=True).start()
+    return True
 
 
 # ---------- pop-ups: champ select and loading screen ----------
@@ -363,8 +361,7 @@ def main():
     if "--popup-test" in sys.argv:  # opens both pop-ups without a game, to check how they look
         threading.Timer(4, lambda: (show_popup("draft"), show_popup("loading"), show_popup("ingame"))).start()
     webview.start(private_mode=False, storage_path=str(Path.home() / "AppData" / "Local" / APP / "webview"))
-    if not state["quitting"]:
-        quit_app()
+    os._exit(0)  # all windows are gone: end the server, tray and watcher threads too
 
 
 if __name__ == "__main__":
